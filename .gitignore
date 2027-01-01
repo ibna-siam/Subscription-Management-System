@@ -1,0 +1,23 @@
+# Dependencies
+/node_modules
+
+# Next.js build output
+/.next/
+/out/
+
+# Production & local environment files (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# Testing & coverage
+/coverage
+
+# TypeScript & build info
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode

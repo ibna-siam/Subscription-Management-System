@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/jobs/expiry-monitor",
+      "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/jobs/notification-dispatcher",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}
