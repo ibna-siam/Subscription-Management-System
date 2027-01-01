@@ -1,23 +1,27 @@
 # Current Handoff
 
 **Last Updated:** 2027-01-01  
-**Current Phase:** Phase 7 (Final QA, Security Audit & Production Readiness) — **Complete**  
-**Full Report:** [PHASE_7_PRODUCTION_READINESS_REPORT.md](docs/reports/PHASE_7_PRODUCTION_READINESS_REPORT.md)
+**Current State:** **Live on Vercel & Neon Production `main`!**
 
 ---
 
-## 1. Verified State
+## 1. Live URLs & Verified Infrastructure
 
-- **Quality Gates:** `db:check` (`0`), `typecheck` (`0`), `lint` (`0`), `vitest` (`10/10` files, `37/37` tests, `0`), `unslop-anything` (`0` findings across `160` files, `0`), `next build` (`0`).
-- **Neon `staging` (`br-shiny-boat-br5t169v`):** **29 tables / 22 RLS tables / 22 policies** (`app_tenant_user`: `rolsuper=false`, `rolbypassrls=false`). Demo login: `demo@staging.local` / `Demo@123456`.
-- **Neon `main` (`br-billowing-firefly-brji0qnw`):** **0 tables (untouched)**.
-- **`.env.local`:** Core DB, Auth, `CRON_SECRET`, `RESOURCE_ENCRYPTION_KEY`, `RESEND_API_KEY`, and `EMAIL_FROM` are `SET`. `RESEND_WEBHOOK_SECRET` and Telegram keys are `EMPTY`.
+- **Production URL:** `https://subscription-management-system-virid.vercel.app`
+- **GitHub Repo:** `https://github.com/ibna-siam/Subscription-Management-System.git` (`main`)
+- **Vercel Project:** `subscription-management-system` (`prj_2rLRlrYcrS8tmexiEao5yTHeoyMY`, team `Siam's Project`)
+  - Initial production deploy `dpl_8GNfE9UxAeJhhn4f5WvBPHzUvwfS`: **`READY`**
+  - Env-applied redeploy `dpl_6kp92518juZLPSXcWUXhJYST5MBz`: **`INITIALIZING` / building**
+- **Neon `main` (`br-billowing-firefly-brji0qnw`):** **`29` tables / `22` RLS tables / `22` policies** (`0000`–`0003` + RLS, zero demo user seeded).
+- **Neon `staging` (`br-shiny-boat-br5t169v`):** **`29` tables / `22` RLS tables / `22` policies** (demo login: `demo@staging.local` / `Demo@123456`).
 
 ---
 
-## 2. Explicit Approval Gates Before Production Go-Live
+## 2. Final Manual Steps in Vercel Dashboard
 
-1. Approve applying `0000` -> `0001` -> `0002` -> `0003` + RLS policies to **`main` (`br-billowing-firefly-brji0qnw`)**.
-2. Populate `RESEND_*`, `TELEGRAM_*`, and production `BETTER_AUTH_URL`/`APPLICATION_URL` in hosting env.
-3. Configure **Vercel Schedules** (or external HTTP scheduler) using `vercel.json.example`.
-4. Approve production deployment and verify `/api/health` (`200`) and `/preview` (`404`).
+1. Add `RESEND_API_KEY` and `EMAIL_FROM` from `.env.local` into **Vercel -> Project Settings -> Environment Variables (Production)** and redeploy.
+2. Optionally add `RESEND_WEBHOOK_SECRET` (after creating webhook at `https://subscription-management-system-virid.vercel.app/api/webhooks/resend`).
+3. Optionally add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`.
+4. Verify live endpoints:
+   - `GET https://subscription-management-system-virid.vercel.app/api/health` -> `200`
+   - `GET https://subscription-management-system-virid.vercel.app/preview` -> `404`

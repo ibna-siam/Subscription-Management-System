@@ -195,3 +195,12 @@
 - **Env Readiness Check (key names only):** `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `APPLICATION_URL`, `CRON_SECRET`, `RESOURCE_ENCRYPTION_KEY` = `SET`; Resend & Telegram vars = `EMPTY`.
 - **Quality Gates:** `db:check` (`exit 0`), `typecheck` (`exit 0`), `lint` (`exit 0`), `vitest` (`10/10` files, `37/37` tests, `exit 0`), `unslop-anything` (`0` findings across `160` files, `exit 0`), `next build` (`exit 0`).
 - **Report:** Created `docs/reports/PHASE_7_PRODUCTION_READINESS_REPORT.md`.
+
+---
+
+## [2027-01-01] Production Activation — GitHub Push, Neon `main` Migration & Vercel Deployment
+
+- **GitHub:** Initialized repo, pushed `main` (`2f5ae59`, 224 files) to `https://github.com/ibna-siam/Subscription-Management-System.git` (`.env.local` excluded).
+- **Neon Production `main` (`br-billowing-firefly-brji0qnw`):** Applied `0000`–`0003` + RLS + `app_tenant_user` (`GRANT app_tenant_user TO CURRENT_USER`). Verified live: **`29` tables / `22` RLS tables / `22` policies**. Zero demo users seeded.
+- **Vercel:** Created `subscription-management-system` (`prj_2rLRlrYcrS8tmexiEao5yTHeoyMY`) on team `Siam's Project`. Initial production deploy `dpl_8GNfE9UxAeJhhn4f5WvBPHzUvwfS` reached `READY` (`https://subscription-management-system-virid.vercel.app`). Configured 7 core production env vars (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_URL`, `APPLICATION_URL`, plus fresh `BETTER_AUTH_SECRET`, `CRON_SECRET`, `RESOURCE_ENCRYPTION_KEY`) and triggered redeploy `dpl_6kp92518juZLPSXcWUXhJYST5MBz`.
+- **Manual step remaining:** Paste `RESEND_API_KEY`, `EMAIL_FROM` (and optional `RESEND_WEBHOOK_SECRET`, `TELEGRAM_*`) into Vercel Environment Variables, then redeploy.
