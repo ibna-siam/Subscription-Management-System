@@ -15,6 +15,7 @@ import {
 } from "@/lib/credential-vault";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { recordActivity } from "@/modules/activity-logs/service";
+import { buildResponsiveEmailHtml } from "@/modules/notifications/templates";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 
 export function maskSecret(raw: string): string {
@@ -753,7 +754,20 @@ export async function sendTestEmailIntegration(params: {
         from: fromHeader,
         to: [to],
         subject: "Test Alert — Subscription Ledger",
-        text: `This is a test email confirming your organization's Resend integration is delivering properly. Sent at ${now.toISOString()}.`,
+        text: `This is a test email confirming your organization's Resend integration is accepting outbound alerts.\nSent at: ${now.toISOString().slice(0, 19).replace("T", " ")} UTC`,
+        html: buildResponsiveEmailHtml({
+          orgName: row.config.senderName || "Your Workspace",
+          badgeLabel: "TEST CONNECTION",
+          tone: "success",
+          heading: "Email Integration Verified",
+          bodyText:
+            "This test email confirms your organization's Resend integration is properly configured and accepting outbound admin alerts.",
+          details: [
+            { label: "Provider", value: "Resend API" },
+            { label: "Recipient", value: to },
+            { label: "Timestamp", value: `${now.toISOString().slice(0, 19).replace("T", " ")} UTC` },
+          ],
+        }),
       }),
     });
     const body = (await res.json().catch(() => null)) as {
@@ -881,7 +895,18 @@ export async function sendTestTelegramIntegration(params: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
-        text: `Test Alert — Subscription Ledger\nYour organization Telegram integration is working. (${now.toISOString().slice(0, 19).replace("T", " ")} UTC)`,
+        parse_mode: "HTML",
+        text: [
+          `🟢 <b>Telegram Integration Verified</b>`,
+          `<i>Subscription Ledger &middot; TEST CONNECTION</i>`,
+          "",
+          "This test message confirms your organization Telegram bot is connected and delivering admin alerts.",
+          "",
+          `<b>Chat ID:</b> <code>${chatId.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</code>`,
+          `<b>Timestamp:</b> ${now.toISOString().slice(0, 19).replace("T", " ")} UTC`,
+          "",
+          `<i>Automated internal alert</i>`,
+        ].join("\n"),
       }),
     });
     const body = (await res.json().catch(() => null)) as {

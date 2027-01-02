@@ -7,8 +7,9 @@ import {
 } from "@/db/schema";
 import { enqueueNotificationOutbox } from "./repository";
 import {
-  buildResponsiveEmailHtml,
   DEFAULT_NOTIFICATION_TEMPLATES,
+  renderEventEmail,
+  renderEventTelegram,
   renderNotificationTemplate,
 } from "./templates";
 
@@ -97,10 +98,12 @@ export async function enqueueDomainEventNotifications(
   let enqueued = 0;
 
   if (canSendAdminEmail && adminEmail) {
-    const html = buildResponsiveEmailHtml({
+    const emailContent = renderEventEmail({
+      eventType: params.eventType,
       orgName: params.organizationName,
-      heading: renderedSubject,
+      subject: renderedSubject,
       bodyText: renderedBody,
+      variables: mergedVars,
     });
     const inserted = await enqueueNotificationOutbox(
       {
@@ -110,9 +113,9 @@ export async function enqueueDomainEventNotifications(
         eventType: params.eventType,
         channel: "email",
         recipient: adminEmail,
-        subject: renderedSubject,
-        bodyText: renderedBody,
-        bodyHtml: html,
+        subject: emailContent.subject,
+        bodyText: emailContent.text,
+        bodyHtml: emailContent.html,
         idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:admin:email`,
       },
       tx,
@@ -121,6 +124,12 @@ export async function enqueueDomainEventNotifications(
   }
 
   if (canSendAdminTelegram && adminTelegramChatId) {
+    const telegramContent = renderEventTelegram({
+      eventType: params.eventType,
+      orgName: params.organizationName,
+      bodyText: renderedBody,
+      variables: mergedVars,
+    });
     const inserted = await enqueueNotificationOutbox(
       {
         organizationId: params.organizationId,
@@ -129,9 +138,9 @@ export async function enqueueDomainEventNotifications(
         eventType: params.eventType,
         channel: "telegram",
         recipient: adminTelegramChatId,
-        subject: null,
-        bodyText: `${renderedSubject}\n\n${renderedBody}`,
-        bodyHtml: null,
+        subject: renderedSubject,
+        bodyText: telegramContent.text,
+        bodyHtml: telegramContent.html,
         idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:admin:telegram`,
       },
       tx,

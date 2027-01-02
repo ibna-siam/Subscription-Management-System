@@ -241,7 +241,8 @@ export async function runNotificationDispatcherJob(params?: {
     const tgOutcome = await sendTelegramMessage(
       {
         chatId: row.recipient,
-        text: row.body_text,
+        text: row.body_html ?? row.body_text,
+        ...(row.body_html ? { parseMode: "HTML" as const } : {}),
         correlationId,
       },
       byokTg.source === "byok" && byokTg.botToken
