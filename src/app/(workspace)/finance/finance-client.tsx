@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
@@ -18,6 +19,9 @@ export interface FinanceAccountView {
   accountType: string;
   institutionName: string | null;
   currency: string;
+  openingBalanceDisplay?: string;
+  moneyInDisplay?: string;
+  moneyOutDisplay?: string;
   currentBalanceDisplay: string;
   status: string;
 }
@@ -95,6 +99,10 @@ export function FinanceClient({
   const [adjustDirection, setAdjustDirection] = useState<"inflow" | "outflow">("inflow");
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
+
+  // Void Expense inline panel state (replaces browser window.prompt)
+  const [voidTarget, setVoidTarget] = useState<{ id: string; num: string } | null>(null);
+  const [voidReason, setVoidReason] = useState("");
 
   function handleCreateAccount(e: FormEvent) {
     e.preventDefault();
@@ -208,20 +216,31 @@ export function FinanceClient({
     });
   }
 
-  function handleVoidExpense(expenseId: string, num: string) {
-    const reason = window.prompt(`Mandatory reason to void expense ${num}:`);
-    if (!reason?.trim()) return;
+  function handleVoidSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!voidTarget) return;
+    if (voidReason.trim().length < 3) {
+      setFeedback({
+        tone: "error",
+        title: "Reason required",
+        detail: "Provide a clear reason (at least 3 characters) to void this expense.",
+      });
+      return;
+    }
     setFeedback(null);
     startTransition(async () => {
       const res = await voidExpenseAction({
         expectedOrganizationId: organizationId,
-        expenseId,
-        reason: reason.trim(),
+        expenseId: voidTarget.id,
+        reason: voidReason.trim(),
       });
       if (!res.ok) {
         setFeedback({ tone: "error", title: "Void failed", detail: res.error.message });
         return;
       }
+      const num = voidTarget.num;
+      setVoidTarget(null);
+      setVoidReason("");
       setFeedback({ tone: "success", title: `Expense ${num} voided & reversed` });
       router.refresh();
     });
@@ -250,22 +269,44 @@ export function FinanceClient({
                   <th scope="col">Account</th>
                   <th scope="col">Type</th>
                   <th scope="col">Institution</th>
+                  <th scope="col">Money in</th>
+                  <th scope="col">Money out</th>
                   <th scope="col">Balance</th>
                   <th scope="col">Status</th>
-                  {canManageAccounts ? <th scope="col">Action</th> : null}
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {accounts.map((a) => (
                   <tr key={a.id}>
-                    <th scope="row" className="font-semibold">{a.name}</th>
+                    <th scope="row" className="font-semibold">
+                      <Link
+                        href={`/finance/accounts/${a.id}`}
+                        className="hover:underline"
+                        style={{ color: "var(--accent-blue)" }}
+                      >
+                        {a.name}
+                      </Link>
+                    </th>
                     <td className="text-xs uppercase">{a.accountType}</td>
                     <td className="text-xs">{a.institutionName ?? "—"}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums" style={{ color: "var(--status-ok-fg)" }}>
+                      {a.moneyInDisplay ?? "—"}
+                    </td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums" style={{ color: "var(--status-danger-fg)" }}>
+                      {a.moneyOutDisplay ?? "—"}
+                    </td>
                     <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">{a.currentBalanceDisplay}</td>
                     <td><StatusBadge status={a.status} /></td>
-                    {canManageAccounts ? (
-                      <td>
-                        {a.status === "active" ? (
+                    <td>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/finance/accounts/${a.id}`}
+                          className="btn-secondary min-h-8 px-2.5 py-1 text-xs"
+                        >
+                          Ledger
+                        </Link>
+                        {canManageAccounts && a.status === "active" ? (
                           <button
                             type="button"
                             disabled={isPending}
@@ -281,8 +322,8 @@ export function FinanceClient({
                             Adjust
                           </button>
                         ) : null}
-                      </td>
-                    ) : null}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -390,6 +431,35 @@ export function FinanceClient({
       {/* Operating Expenses */}
       <section className="space-y-3">
         <h2 className="m-0 text-base font-bold">Operating Expenses ({expenses.length})</h2>
+        {voidTarget && canVoid ? (
+          <form onSubmit={handleVoidSubmit} className="surface-card space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 text-sm font-bold">Void expense {voidTarget.num}</h3>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => setVoidTarget(null)}
+                className="btn-secondary min-h-7 px-2.5 py-1 text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <input
+                required
+                minLength={3}
+                placeholder="Reason for voiding (required)"
+                aria-label="Void reason"
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                className="field-input text-xs sm:col-span-3"
+              />
+              <button type="submit" disabled={isPending} className="btn-danger text-xs">
+                {isPending ? "Voiding..." : "Confirm void"}
+              </button>
+            </div>
+          </form>
+        ) : null}
         {canRecordExpense ? (
           <form onSubmit={handleRecordExpense} className="surface-card grid gap-3 p-4 sm:grid-cols-6">
             <select value={expCatId} onChange={(e) => setExpCatId(e.target.value)} className="field-input text-xs sm:col-span-2">
@@ -449,7 +519,11 @@ export function FinanceClient({
                           <button
                             type="button"
                             disabled={isPending}
-                            onClick={() => handleVoidExpense(e.id, e.expenseNumber)}
+                            onClick={() => {
+                              setVoidTarget({ id: e.id, num: e.expenseNumber });
+                              setVoidReason("");
+                              setFeedback(null);
+                            }}
                             className="btn-danger min-h-8 px-2.5 py-1 text-xs"
                           >
                             Void

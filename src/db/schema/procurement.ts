@@ -210,6 +210,7 @@ export const supplierPayments = pgTable(
     purchaseOrderId: uuid("purchase_order_id")
       .notNull()
       .references(() => purchaseOrders.id, { onDelete: "restrict" }),
+    financialAccountId: uuid("financial_account_id"),
     paymentReference: text("payment_reference"),
     idempotencyKey: text("idempotency_key"),
     paymentMethod: text("payment_method").notNull(),

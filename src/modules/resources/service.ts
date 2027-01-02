@@ -23,6 +23,7 @@ import {
 } from "@/lib/errors";
 import { recordActivity } from "@/modules/activity-logs/service";
 import { parseMajorToMinorUnits } from "@/modules/currency";
+import { postAccountTransactionAtomic } from "@/modules/finance/ledger";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 
 export function deriveAccountCapacityStatus(
@@ -61,6 +62,8 @@ export const createDigitalAccountSchema = z.object({
   label: z.string().trim().min(2).max(140),
   providerName: z.string().trim().max(120).optional().nullable(),
   seatCapacity: z.number().int().min(1).max(500).default(1),
+  financialAccountId: z.string().uuid().optional().nullable(),
+  supplierId: z.string().uuid().optional().nullable(),
   purchaseCostMajor: z.string().trim().optional().nullable(),
   purchaseCurrency: z.string().trim().length(3).optional().nullable(),
   purchasedAt: z.string().trim().optional().nullable(),
@@ -130,6 +133,7 @@ export async function createDigitalAccount(params: {
         }
       }
 
+      const purchasedAt = parsed.purchasedAt ? new Date(parsed.purchasedAt) : new Date();
       const [created] = await tx
         .insert(digitalAccounts)
         .values({
@@ -143,9 +147,11 @@ export async function createDigitalAccount(params: {
           seatCapacity: parsed.seatCapacity,
           occupiedSeats: 0,
           encryptedCredentials,
+          financialAccountId: parsed.financialAccountId || null,
+          supplierId: parsed.supplierId || null,
           purchaseCostMinor,
           purchaseCurrency,
-          purchasedAt: parsed.purchasedAt ? new Date(parsed.purchasedAt) : null,
+          purchasedAt: parsed.purchasedAt ? purchasedAt : null,
           expiresAt: parsed.expiresAt ? new Date(parsed.expiresAt) : null,
           notes: parsed.notes ?? null,
           createdBy: params.actorUserId,
@@ -161,6 +167,8 @@ export async function createDigitalAccount(params: {
           status: digitalAccounts.status,
           seatCapacity: digitalAccounts.seatCapacity,
           occupiedSeats: digitalAccounts.occupiedSeats,
+          financialAccountId: digitalAccounts.financialAccountId,
+          supplierId: digitalAccounts.supplierId,
           purchaseCostMinor: digitalAccounts.purchaseCostMinor,
           purchaseCurrency: digitalAccounts.purchaseCurrency,
           purchasedAt: digitalAccounts.purchasedAt,
@@ -169,6 +177,32 @@ export async function createDigitalAccount(params: {
           createdAt: digitalAccounts.createdAt,
           updatedAt: digitalAccounts.updatedAt,
         });
+
+      // Deduct digital account acquisition cost from selected account (asset/resource acquisition, NOT op. expense)
+      if (
+        parsed.financialAccountId &&
+        purchaseCostMinor !== null &&
+        purchaseCostMinor > 0n &&
+        purchaseCurrency
+      ) {
+        await postAccountTransactionAtomic(
+          {
+            organizationId: params.organizationId,
+            financialAccountId: parsed.financialAccountId,
+            direction: "outflow",
+            transactionType: "digital_account_acquisition",
+            currency: purchaseCurrency,
+            amountMinor: purchaseCostMinor,
+            referenceType: "digital_account",
+            referenceId: created!.id,
+            description: `Digital account acquisition: ${parsed.label} (${parsed.accountIdentifier})`,
+            idempotencyKey: `digital_acq:${created!.id}`,
+            occurredAt: purchasedAt,
+            recordedBy: params.actorUserId,
+          },
+          tx,
+        );
+      }
 
       await recordActivity(
         {

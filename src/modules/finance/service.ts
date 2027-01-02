@@ -926,14 +926,29 @@ export async function getFinanceOverview(params: {
   const payables = new Map<string, bigint>();
   const supplierPaid = new Map<string, bigint>();
   const cashBalances = new Map<string, bigint>();
+  const cashTypeBalances = new Map<string, { cash: bigint; bank: bigint; mfs: bigint; other: bigint }>();
+  const moneyInByAccount = new Map<string, bigint>();
+  const moneyOutByAccount = new Map<string, bigint>();
   const operatingInflows = new Map<string, bigint>();
   const operatingOutflows = new Map<string, bigint>();
+  const digitalAcquisitionOutflows = new Map<string, bigint>();
   const transferNet = new Map<string, bigint>();
 
   for (const a of accounts) {
     if (a.status === "active") {
       currencies.add(a.currency);
       addMap(cashBalances, a.currency, a.currentBalanceMinor);
+      const bucket = cashTypeBalances.get(a.currency) ?? {
+        cash: 0n,
+        bank: 0n,
+        mfs: 0n,
+        other: 0n,
+      };
+      if (a.accountType === "cash") bucket.cash += a.currentBalanceMinor;
+      else if (a.accountType === "bank") bucket.bank += a.currentBalanceMinor;
+      else if (a.accountType === "mfs") bucket.mfs += a.currentBalanceMinor;
+      else bucket.other += a.currentBalanceMinor;
+      cashTypeBalances.set(a.currency, bucket);
     }
   }
   for (const s of orgSales) {
@@ -970,12 +985,46 @@ export async function getFinanceOverview(params: {
       addMap(transferNet, t.currency, t.amountMinor);
     } else if (t.transactionType === "transfer_out") {
       addMap(transferNet, t.currency, -t.amountMinor);
+    } else if (t.transactionType === "digital_account_acquisition") {
+      addMap(digitalAcquisitionOutflows, t.currency, t.amountMinor);
     } else if (t.transactionType !== "opening_balance") {
       if (t.direction === "inflow") {
         addMap(operatingInflows, t.currency, t.amountMinor);
       } else {
         addMap(operatingOutflows, t.currency, t.amountMinor);
       }
+    }
+  }
+
+  // Compute total money in/out per account from ALL account_transactions (excl. opening_balance)
+  const accountTotals = await executor
+    .select({
+      financialAccountId: accountTransactions.financialAccountId,
+      direction: accountTransactions.direction,
+      transactionType: accountTransactions.transactionType,
+      totalMinor: sql<string>`COALESCE(SUM(${accountTransactions.amountMinor}), 0)::text`,
+    })
+    .from(accountTransactions)
+    .where(eq(accountTransactions.organizationId, params.organizationId))
+    .groupBy(
+      accountTransactions.financialAccountId,
+      accountTransactions.direction,
+      accountTransactions.transactionType,
+    );
+
+  for (const row of accountTotals) {
+    if (row.transactionType === "opening_balance") continue;
+    const amt = BigInt(row.totalMinor || "0");
+    if (row.direction === "inflow") {
+      moneyInByAccount.set(
+        row.financialAccountId,
+        (moneyInByAccount.get(row.financialAccountId) ?? 0n) + amt,
+      );
+    } else {
+      moneyOutByAccount.set(
+        row.financialAccountId,
+        (moneyOutByAccount.get(row.financialAccountId) ?? 0n) + amt,
+      );
     }
   }
 
@@ -986,6 +1035,12 @@ export async function getFinanceOverview(params: {
       const ref = refundTotals.get(currency) ?? 0n;
       const netRevenue = rev - ref;
       const opExp = expenseTotals.get(currency) ?? 0n;
+      const typeBucket = cashTypeBalances.get(currency) ?? {
+        cash: 0n,
+        bank: 0n,
+        mfs: 0n,
+        other: 0n,
+      };
       return {
         currency,
         recognizedRevenueMinor: rev,
@@ -993,7 +1048,13 @@ export async function getFinanceOverview(params: {
         netRevenueMinor: netRevenue,
         cashCollectedMinor: cashCollected.get(currency) ?? 0n,
         cashBalanceMinor: cashBalances.get(currency) ?? 0n,
+        totalCashOnlyMinor: typeBucket.cash,
+        totalBankOnlyMinor: typeBucket.bank,
+        totalMfsOnlyMinor: typeBucket.mfs,
+        totalOtherBalanceMinor: typeBucket.other,
         operatingExpensesMinor: opExp,
+        digitalAccountAcquisitionMinor:
+          digitalAcquisitionOutflows.get(currency) ?? 0n,
         /** Operating result BEFORE COGS — explicitly flagged incomplete when COGS is unbooked. */
         netBeforeCogsMinor: netRevenue - opExp,
         costDataComplete: false,
@@ -1007,9 +1068,161 @@ export async function getFinanceOverview(params: {
     });
 
   return {
-    accounts,
+    accounts: accounts.map((a) => ({
+      ...a,
+      totalInMinor: moneyInByAccount.get(a.id) ?? 0n,
+      totalOutMinor: moneyOutByAccount.get(a.id) ?? 0n,
+    })),
     categories,
     recentExpenses: orgExpenses.slice(0, 25),
     byCurrency,
   };
+}
+
+/**
+ * Complete transaction ledger for a single financial account with running balance
+ * and optional date/type filtering. Enforces strict tenant isolation and RBAC.
+ */
+export async function getFinancialAccountLedger(params: {
+  organizationId: string;
+  actorRole: OrganizationRole;
+  accountId: string;
+  fromDate?: Date;
+  toDate?: Date;
+  transactionType?: string;
+  executor?: DbExecutor;
+}) {
+  assertRolePermission(params.actorRole, { finance: ["read"] });
+  const executor = params.executor ?? getDb();
+
+  const [account] = await executor
+    .select()
+    .from(financialAccounts)
+    .where(
+      and(
+        eq(financialAccounts.organizationId, params.organizationId),
+        eq(financialAccounts.id, params.accountId),
+      ),
+    )
+    .limit(1);
+
+  if (!account) {
+    throw new NotFoundError("Financial account not found in this organization.");
+  }
+
+  const conds = [
+    eq(accountTransactions.organizationId, params.organizationId),
+    eq(accountTransactions.financialAccountId, account.id),
+  ];
+  if (params.fromDate) conds.push(gte(accountTransactions.occurredAt, params.fromDate));
+  if (params.toDate) conds.push(lte(accountTransactions.occurredAt, params.toDate));
+  if (params.transactionType && params.transactionType !== "all") {
+    conds.push(eq(accountTransactions.transactionType, params.transactionType));
+  }
+
+  const transactions = await executor
+    .select()
+    .from(accountTransactions)
+    .where(and(...conds))
+    .orderBy(desc(accountTransactions.occurredAt), desc(accountTransactions.createdAt))
+    .limit(500);
+
+  let totalInMinor = 0n;
+  let totalOutMinor = 0n;
+  for (const t of transactions) {
+    if (t.transactionType === "opening_balance") continue;
+    if (t.direction === "inflow") totalInMinor += t.amountMinor;
+    else totalOutMinor += t.amountMinor;
+  }
+
+  return {
+    account,
+    transactions,
+    filteredTotalInMinor: totalInMinor,
+    filteredTotalOutMinor: totalOutMinor,
+  };
+}
+
+/**
+ * Read-only financial reconciliation report comparing each account's stored balance
+ * against `SUM(inflows) - SUM(outflows)` from `account_transactions`.
+ * NEVER silently mutates financial records.
+ */
+export async function getFinancialReconciliationReport(params: {
+  organizationId: string;
+  actorRole: OrganizationRole;
+  executor?: DbExecutor;
+}) {
+  assertRolePermission(params.actorRole, { finance: ["read"] });
+  const executor = params.executor ?? getDb();
+
+  const [accounts, txs] = await Promise.all([
+    executor
+      .select()
+      .from(financialAccounts)
+      .where(eq(financialAccounts.organizationId, params.organizationId))
+      .orderBy(financialAccounts.name),
+    executor
+      .select({
+        financialAccountId: accountTransactions.financialAccountId,
+        direction: accountTransactions.direction,
+        transactionType: accountTransactions.transactionType,
+        amountMinor: accountTransactions.amountMinor,
+      })
+      .from(accountTransactions)
+      .where(eq(accountTransactions.organizationId, params.organizationId)),
+  ]);
+
+  const byAccount = new Map<
+    string,
+    { openingTx: bigint; inflows: bigint; outflows: bigint; count: number }
+  >();
+  for (const t of txs) {
+    const entry = byAccount.get(t.financialAccountId) ?? {
+      openingTx: 0n,
+      inflows: 0n,
+      outflows: 0n,
+      count: 0,
+    };
+    entry.count += 1;
+    if (t.transactionType === "opening_balance") {
+      entry.openingTx += t.amountMinor;
+    } else if (t.direction === "inflow") {
+      entry.inflows += t.amountMinor;
+    } else {
+      entry.outflows += t.amountMinor;
+    }
+    byAccount.set(t.financialAccountId, entry);
+  }
+
+  const items = accounts.map((acc) => {
+    const stats = byAccount.get(acc.id) ?? {
+      openingTx: 0n,
+      inflows: 0n,
+      outflows: 0n,
+      count: 0,
+    };
+    const expectedBalanceMinor =
+      (stats.openingTx > 0n ? stats.openingTx : acc.openingBalanceMinor) +
+      stats.inflows -
+      stats.outflows;
+    const differenceMinor = acc.currentBalanceMinor - expectedBalanceMinor;
+    return {
+      accountId: acc.id,
+      accountName: acc.name,
+      accountType: acc.accountType,
+      currency: acc.currency,
+      openingBalanceMinor: acc.openingBalanceMinor,
+      totalInflowsMinor: stats.inflows,
+      totalOutflowsMinor: stats.outflows,
+      expectedBalanceMinor,
+      displayedBalanceMinor: acc.currentBalanceMinor,
+      differenceMinor,
+      isReconciled: differenceMinor === 0n,
+      transactionCount: stats.count,
+    };
+  });
+
+  const mismatchCount = items.filter((i) => !i.isReconciled).length;
+  return { items, mismatchCount, allReconciled: mismatchCount === 0 };
 }

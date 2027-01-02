@@ -42,6 +42,7 @@ export const ACCOUNT_TX_TYPES = [
   "customer_refund",
   "expense_payment",
   "supplier_payment",
+  "digital_account_acquisition",
 ] as const;
 export type AccountTxType = (typeof ACCOUNT_TX_TYPES)[number];
 

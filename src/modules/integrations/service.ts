@@ -645,3 +645,248 @@ export async function disconnectIntegration(params: {
     return toSafeView(params.provider, updated!);
   });
 }
+
+/**
+ * Sends a REAL test email via the organization's encrypted BYOK Resend API key
+ * to an explicitly provided authorized staff email destination.
+ * Never falls back to global env credentials and never exposes the API key.
+ */
+export async function sendTestEmailIntegration(params: {
+  organizationId: string;
+  actorUserId: string;
+  actorRole: OrganizationRole;
+  correlationId: string;
+  recipientEmail: string;
+  encryptionKeyOverride?: string;
+  fetchImpl?: typeof fetch;
+}) {
+  assertRolePermission(params.actorRole, { settings: ["update"] });
+  const to = z.string().trim().email("Enter a valid staff email address.").parse(params.recipientEmail);
+
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(organizationIntegrations)
+    .where(
+      and(
+        eq(organizationIntegrations.organizationId, params.organizationId),
+        eq(organizationIntegrations.provider, "resend"),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError("Resend integration is not configured.");
+  }
+
+  const now = new Date();
+  if (row.isDemoSimulated || row.status === "demo") {
+    return {
+      ok: true,
+      simulated: true,
+      message: "Simulated Demo test email. No external request was sent to Resend.",
+    };
+  }
+
+  if (!row.encryptedSecret || !row.config.senderEmail) {
+    throw new ValidationError("Save both Resend API key and sender email before sending a test email.");
+  }
+
+  const apiKey = decryptCredentialSecret(row.encryptedSecret, params.encryptionKeyOverride);
+  const fromHeader = row.config.senderName
+    ? `${row.config.senderName} <${row.config.senderEmail}>`
+    : row.config.senderEmail;
+  const fetcher = params.fetchImpl ?? fetch;
+
+  let ok = false;
+  let messageId: string | null = null;
+  let errorMsg: string | null = null;
+
+  try {
+    const res = await fetcher("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromHeader,
+        to: [to],
+        subject: "Test Alert — Subscription Ledger",
+        text: `This is a test email confirming your organization's Resend integration is delivering properly. Sent at ${now.toISOString()}.`,
+      }),
+    });
+    const body = (await res.json().catch(() => null)) as {
+      id?: string;
+      message?: string;
+    } | null;
+
+    if (res.ok && body?.id) {
+      ok = true;
+      messageId = body.id;
+    } else {
+      errorMsg = body?.message
+        ? body.message.replace(apiKey, "[REDACTED]")
+        : `Resend API returned HTTP ${res.status}`;
+    }
+  } catch (error) {
+    errorMsg =
+      error instanceof Error
+        ? error.message.replace(apiKey, "[REDACTED]")
+        : "Network error reaching Resend.";
+  }
+
+  await db
+    .update(organizationIntegrations)
+    .set({
+      status: ok ? "connected" : "connection_failed",
+      lastTestedAt: now,
+      lastTestStatus: ok ? "ok" : "failed",
+      lastTestError: errorMsg,
+      ...(ok ? { lastDeliveredAt: now } : {}),
+      updatedBy: params.actorUserId,
+      updatedAt: now,
+    })
+    .where(eq(organizationIntegrations.id, row.id));
+
+  await recordActivity({
+    organizationId: params.organizationId,
+    actorUserId: params.actorUserId,
+    action: "integration.resend_test_email_sent",
+    entityType: "integration",
+    entityId: row.id,
+    correlationId: params.correlationId,
+    metadata: { ok, hasMessageId: Boolean(messageId) },
+  });
+
+  return {
+    ok,
+    simulated: false,
+    message: ok
+      ? `Test email accepted by Resend (ID: ${messageId}).`
+      : errorMsg ?? "Failed to send test email via Resend.",
+  };
+}
+
+/**
+ * Sends a REAL test Telegram message via the organization's encrypted BYOK Bot Token
+ * to an explicitly provided authorized staff chat ID.
+ * Returns actionable Telegram error diagnostics without exposing the token.
+ */
+export async function sendTestTelegramIntegration(params: {
+  organizationId: string;
+  actorUserId: string;
+  actorRole: OrganizationRole;
+  correlationId: string;
+  chatId: string;
+  encryptionKeyOverride?: string;
+  fetchImpl?: typeof fetch;
+}) {
+  assertRolePermission(params.actorRole, { settings: ["update"] });
+  const chatId = z
+    .string()
+    .trim()
+    .min(3, "Enter a valid Telegram chat ID (e.g. -100123456789 or user ID).")
+    .max(64)
+    .parse(params.chatId);
+
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(organizationIntegrations)
+    .where(
+      and(
+        eq(organizationIntegrations.organizationId, params.organizationId),
+        eq(organizationIntegrations.provider, "telegram"),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError("Telegram integration is not configured.");
+  }
+
+  const now = new Date();
+  if (row.isDemoSimulated || row.status === "demo") {
+    return {
+      ok: true,
+      simulated: true,
+      message: "Simulated Demo test message. No external request was sent to Telegram.",
+    };
+  }
+
+  if (!row.encryptedSecret) {
+    throw new ValidationError("Save your Telegram bot token before sending a test message.");
+  }
+
+  const token = decryptCredentialSecret(row.encryptedSecret, params.encryptionKeyOverride);
+  const fetcher = params.fetchImpl ?? fetch;
+
+  let ok = false;
+  let messageId: string | null = null;
+  let errorMsg: string | null = null;
+
+  try {
+    const res = await fetcher(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: `Test Alert — Subscription Ledger\nYour organization Telegram integration is working. (${now.toISOString().slice(0, 19).replace("T", " ")} UTC)`,
+      }),
+    });
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+      result?: { message_id?: number };
+    } | null;
+
+    if (res.ok && body?.ok && body.result?.message_id) {
+      ok = true;
+      messageId = String(body.result.message_id);
+    } else {
+      const desc = body?.description ?? `Telegram API returned HTTP ${res.status}`;
+      errorMsg = desc.toLowerCase().includes("chat not found")
+        ? "Chat not found — verify the Chat ID and ensure the recipient has started the bot (/start)."
+        : desc.toLowerCase().includes("bot was blocked")
+          ? "Bot was blocked by the recipient — unblock the bot in Telegram and retry."
+          : desc.replace(token, "[REDACTED]");
+    }
+  } catch (error) {
+    errorMsg =
+      error instanceof Error
+        ? error.message.replace(token, "[REDACTED]")
+        : "Network error reaching Telegram.";
+  }
+
+  await db
+    .update(organizationIntegrations)
+    .set({
+      status: ok ? "connected" : "connection_failed",
+      lastTestedAt: now,
+      lastTestStatus: ok ? "ok" : "failed",
+      lastTestError: errorMsg,
+      ...(ok ? { lastDeliveredAt: now } : {}),
+      updatedBy: params.actorUserId,
+      updatedAt: now,
+    })
+    .where(eq(organizationIntegrations.id, row.id));
+
+  await recordActivity({
+    organizationId: params.organizationId,
+    actorUserId: params.actorUserId,
+    action: "integration.telegram_test_message_sent",
+    entityType: "integration",
+    entityId: row.id,
+    correlationId: params.correlationId,
+    metadata: { ok, hasMessageId: Boolean(messageId) },
+  });
+
+  return {
+    ok,
+    simulated: false,
+    message: ok
+      ? `Test message delivered to Telegram (Message ID: ${messageId}).`
+      : errorMsg ?? "Failed to send test message via Telegram.",
+  };
+}

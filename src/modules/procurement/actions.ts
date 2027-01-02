@@ -119,6 +119,7 @@ export async function receivePurchaseOrderItemAction(input: {
 
 export async function recordSupplierPaymentAction(input: {
   purchaseOrderId: string;
+  financialAccountId?: string | null;
   amountMajor: string;
   paymentMethod: "cash" | "bank_transfer" | "mfs" | "card" | "other";
   paymentReference?: string | null;
@@ -140,6 +141,7 @@ export async function recordSupplierPaymentAction(input: {
     });
     revalidatePath(`/procurement/orders/${input.purchaseOrderId}`);
     revalidatePath("/procurement/orders");
+    revalidatePath("/finance");
     return actionSuccess({ id: res.payment.id }, ctx.correlationId);
   } catch (error) {
     return actionFailure(error, correlationId);

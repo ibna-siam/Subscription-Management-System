@@ -31,6 +31,7 @@ export function AccountsClient({
   initialSearch,
   initialStatus,
   baseCurrency,
+  financialAccounts = [],
 }: {
   accounts: AccountRow[];
   products: Array<{ id: string; name: string }>;
@@ -40,6 +41,7 @@ export function AccountsClient({
   initialSearch: string;
   initialStatus: string;
   baseCurrency: string;
+  financialAccounts?: Array<{ id: string; currency: string; label: string }>;
 }) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
@@ -53,6 +55,7 @@ export function AccountsClient({
   const [providerName, setProviderName] = useState("");
   const [seatCapacity, setSeatCapacity] = useState("1");
   const [purchaseCostMajor, setPurchaseCostMajor] = useState("");
+  const [financialAccountId, setFinancialAccountId] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [credentialsPlaintext, setCredentialsPlaintext] = useState("");
   const [notes, setNotes] = useState("");
@@ -82,6 +85,7 @@ export function AccountsClient({
         seatCapacity: Number(seatCapacity) || 1,
         purchaseCostMajor: purchaseCostMajor || null,
         purchaseCurrency: purchaseCostMajor ? baseCurrency : null,
+        financialAccountId: financialAccountId || null,
         expiresAt: expiresAt || null,
         credentialsPlaintext: credentialsPlaintext || null,
         notes: notes || null,
@@ -95,6 +99,7 @@ export function AccountsClient({
       setProviderName("");
       setSeatCapacity("1");
       setPurchaseCostMajor("");
+      setFinancialAccountId("");
       setExpiresAt("");
       setCredentialsPlaintext("");
       setNotes("");
@@ -247,6 +252,25 @@ export function AccountsClient({
                     placeholder="Optional"
                     className="field-input tabular-nums"
                   />
+                </label>
+
+                <label className="flex flex-col gap-1 text-sm font-medium">
+                  Paid from account
+                  <select
+                    value={financialAccountId}
+                    onChange={(e) => setFinancialAccountId(e.target.value)}
+                    disabled={!purchaseCostMajor}
+                    className="field-input text-xs"
+                  >
+                    <option value="">No account selected</option>
+                    {financialAccounts
+                      .filter((a) => a.currency === baseCurrency)
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
+                  </select>
                 </label>
 
                 <label className="flex flex-col gap-1 text-sm font-medium">

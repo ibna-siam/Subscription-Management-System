@@ -192,6 +192,7 @@ export const payments = pgTable(
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customers.id, { onDelete: "restrict" }),
+    financialAccountId: uuid("financial_account_id"),
     subscriptionId: uuid("subscription_id"),
     renewalEventId: uuid("renewal_event_id"),
     paymentReference: text("payment_reference"),
@@ -265,6 +266,7 @@ export const refunds = pgTable(
     saleId: uuid("sale_id")
       .notNull()
       .references(() => sales.id, { onDelete: "restrict" }),
+    financialAccountId: uuid("financial_account_id"),
     refundReference: text("refund_reference"),
     idempotencyKey: text("idempotency_key"),
     status: text("status").notNull().default("recorded"),

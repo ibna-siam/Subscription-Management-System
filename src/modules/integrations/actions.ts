@@ -12,6 +12,8 @@ import { resolveCorrelationId } from "@/lib/correlation";
 import { requireTenantContext } from "@/modules/organizations/context";
 import {
   disconnectIntegration,
+  sendTestEmailIntegration,
+  sendTestTelegramIntegration,
   testResendIntegration,
   testTelegramIntegration,
   upsertResendIntegration,
@@ -121,6 +123,54 @@ export async function testTelegramIntegrationAction(): Promise<
       { ok: res.ok, simulated: res.simulated, message: res.message },
       ctx.correlationId,
     );
+  } catch (error) {
+    return actionFailure(error, correlationId);
+  }
+}
+
+export async function sendTestEmailIntegrationAction(
+  recipientEmail: string,
+): Promise<ActionResult<{ ok: boolean; simulated: boolean; message: string }>> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      permissions: { settings: ["update"] },
+    });
+    const res = await sendTestEmailIntegration({
+      organizationId: ctx.organization.id,
+      actorUserId: ctx.user.id,
+      actorRole: ctx.membership.role,
+      correlationId: ctx.correlationId,
+      recipientEmail,
+    });
+    revalidatePath("/settings/integrations");
+    return actionSuccess(res, ctx.correlationId);
+  } catch (error) {
+    return actionFailure(error, correlationId);
+  }
+}
+
+export async function sendTestTelegramIntegrationAction(
+  chatId: string,
+): Promise<ActionResult<{ ok: boolean; simulated: boolean; message: string }>> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      permissions: { settings: ["update"] },
+    });
+    const res = await sendTestTelegramIntegration({
+      organizationId: ctx.organization.id,
+      actorUserId: ctx.user.id,
+      actorRole: ctx.membership.role,
+      correlationId: ctx.correlationId,
+      chatId,
+    });
+    revalidatePath("/settings/integrations");
+    return actionSuccess(res, ctx.correlationId);
   } catch (error) {
     return actionFailure(error, correlationId);
   }

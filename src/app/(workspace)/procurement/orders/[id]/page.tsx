@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { getDb } from "@/db/client";
 import { NotFoundError } from "@/lib/errors";
 import { formatMoneyDisplay } from "@/modules/currency";
+import { listActiveFinancialAccountsSafe } from "@/modules/finance/ledger";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { getPurchaseOrderDetailForTenant } from "@/modules/procurement/service";
 import { hasRolePermission } from "@/modules/rbac/permissions";
@@ -34,8 +36,19 @@ export default async function PurchaseOrderDetailPage({
   }
 
   const po = detail.header.po;
+  const financialAccounts = await listActiveFinancialAccountsSafe(
+    ctx.organization.id,
+    getDb(),
+  );
+  const matchingAccounts = financialAccounts
+    .filter((a) => a.currency === po.currency)
+    .map((a) => ({
+      id: a.id,
+      label: `${a.name} (${a.accountType.toUpperCase()} — ${formatMoneyDisplay(a.currentBalanceMinor, a.currency)})`,
+    }));
   return (
     <OrderDetailClient
+      financialAccounts={matchingAccounts}
       po={{
         id: po.id,
         poNumber: po.poNumber,

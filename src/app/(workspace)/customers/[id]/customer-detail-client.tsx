@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   generateTelegramLinkAction,
   setCustomerArchivedAction,
@@ -39,6 +40,7 @@ export function CustomerDetailActions({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showEdit, setShowEdit] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const [form, setForm] = useState<CustomerEditableValues>(initialValues);
   const [linkResult, setLinkResult] = useState<{
     deepLinkUrl: string | null;
@@ -97,13 +99,8 @@ export function CustomerDetailActions({
     });
   }
 
-  function handleToggleArchive() {
-    if (!isArchived) {
-      const confirmed = window.confirm(
-        "Archive this customer? Archived customers cannot receive new sales until restored. Subscription history will be preserved.",
-      );
-      if (!confirmed) return;
-    }
+  function executeToggleArchive() {
+    setConfirmArchiveOpen(false);
     setErrorMsg(null);
     setSuccessMsg(null);
     startTransition(async () => {
@@ -119,6 +116,14 @@ export function CustomerDetailActions({
       setSuccessMsg(isArchived ? "Customer restored." : "Customer archived.");
       router.refresh();
     });
+  }
+
+  function handleToggleArchive() {
+    if (!isArchived) {
+      setConfirmArchiveOpen(true);
+      return;
+    }
+    executeToggleArchive();
   }
 
   return (
@@ -278,6 +283,17 @@ export function CustomerDetailActions({
           </p>
         </AlertBanner>
       ) : null}
+      <ConfirmDialog
+        open={confirmArchiveOpen}
+        title="Archive customer?"
+        description="Archived customers cannot receive new sales until restored. Subscription and payment history will be preserved."
+        confirmLabel="Archive customer"
+        cancelLabel="Cancel"
+        isDanger
+        isPending={isPending}
+        onConfirm={executeToggleArchive}
+        onCancel={() => setConfirmArchiveOpen(false)}
+      />
     </div>
   );
 }

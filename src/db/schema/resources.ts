@@ -72,6 +72,8 @@ export const digitalAccounts = pgTable(
     occupiedSeats: integer("occupied_seats").notNull().default(0),
     /** AES-256-GCM envelope (`v1:<iv>:<tag>:<ciphertext>`). Never plaintext. */
     encryptedCredentials: text("encrypted_credentials"),
+    financialAccountId: uuid("financial_account_id"),
+    supplierId: uuid("supplier_id"),
     purchaseCostMinor: bigint("purchase_cost_minor", { mode: "bigint" }),
     purchaseCurrency: varchar("purchase_currency", { length: 3 }),
     purchasedAt: timestamp("purchased_at", { withTimezone: true }),

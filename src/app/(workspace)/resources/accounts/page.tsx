@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { getDb } from "@/db/client";
 import { isCredentialVaultConfigured } from "@/lib/credential-vault";
 import { listPlansForTenant, listProductsForTenant } from "@/modules/catalog/service";
+import { formatMoneyDisplay } from "@/modules/currency";
+import { listActiveFinancialAccountsSafe } from "@/modules/finance/ledger";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
 import { listDigitalAccountsForTenant } from "@/modules/resources/service";
@@ -20,7 +23,7 @@ export default async function DigitalAccountsPage({
   });
   const params = await searchParams;
 
-  const [accounts, products, plans] = await Promise.all([
+  const [accounts, products, plans, financialAccounts] = await Promise.all([
     listDigitalAccountsForTenant({
       organizationId: ctx.organization.id,
       actorRole: ctx.membership.role,
@@ -35,6 +38,7 @@ export default async function DigitalAccountsPage({
       organizationId: ctx.organization.id,
       actorRole: ctx.membership.role,
     }),
+    listActiveFinancialAccountsSafe(ctx.organization.id, getDb()),
   ]);
 
   return (
@@ -63,6 +67,11 @@ export default async function DigitalAccountsPage({
       initialSearch={params.q ?? ""}
       initialStatus={params.status ?? ""}
       baseCurrency={ctx.organization.baseCurrency}
+      financialAccounts={financialAccounts.map((a) => ({
+        id: a.id,
+        currency: a.currency,
+        label: `${a.name} (${a.accountType.toUpperCase()} — ${formatMoneyDisplay(a.currentBalanceMinor, a.currency)})`,
+      }))}
     />
   );
 }

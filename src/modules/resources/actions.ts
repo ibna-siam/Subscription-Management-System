@@ -23,6 +23,8 @@ export async function createDigitalAccountAction(input: {
   label: string;
   providerName?: string | null;
   seatCapacity: number;
+  financialAccountId?: string | null;
+  supplierId?: string | null;
   purchaseCostMajor?: string | null;
   purchaseCurrency?: string | null;
   expiresAt?: string | null;
@@ -44,6 +46,7 @@ export async function createDigitalAccountAction(input: {
       input,
     });
     revalidatePath("/resources/accounts");
+    revalidatePath("/finance");
     return actionSuccess({ id: created.id }, ctx.correlationId);
   } catch (error) {
     return actionFailure(error, correlationId);

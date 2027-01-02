@@ -33,6 +33,7 @@ import {
   parseMajorToMinorUnits,
 } from "@/modules/currency";
 import { findLatestEffectiveRate } from "@/modules/exchange-rates/repository";
+import { postAccountTransactionAtomic } from "@/modules/finance/ledger";
 import { enqueueDomainEventNotifications } from "@/modules/notifications/enqueue";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 import { calculateNextSubscriptionPeriod } from "@/modules/subscriptions/renewal-policy";
@@ -447,6 +448,7 @@ export async function createSale(params: {
 
 export const recordPaymentSchema = z.object({
   saleId: z.string().uuid("Select a valid sale."),
+  financialAccountId: z.string().uuid().optional().or(z.literal("")),
   subscriptionId: z.string().uuid().optional().or(z.literal("")),
   renewalEventId: z.string().uuid().optional().or(z.literal("")),
   amountMajor: z.string().trim().min(1, "Payment amount is required."),
@@ -587,6 +589,7 @@ export async function recordPayment(params: {
           organizationId: params.organizationId,
           saleId: sale.id,
           customerId: sale.customerId,
+          financialAccountId: data.financialAccountId || null,
           subscriptionId: data.subscriptionId || null,
           renewalEventId: data.renewalEventId || null,
           paymentReference: data.paymentReference,
@@ -610,6 +613,27 @@ export async function recordPayment(params: {
       const newPaidMinor = sale.paidMinor + settledSaleCurrencyMinor;
       const isFullyPaid = newPaidMinor >= sale.totalMinor;
       const nextSaleStatus: SaleStatus = isFullyPaid ? "paid" : "partially_paid";
+
+      // Post customer payment inflow into the selected Cash/Bank/MFS account atomically
+      if (data.financialAccountId) {
+        await postAccountTransactionAtomic(
+          {
+            organizationId: params.organizationId,
+            financialAccountId: data.financialAccountId,
+            direction: "inflow",
+            transactionType: "customer_payment",
+            currency: payCurrency,
+            amountMinor,
+            referenceType: "payment",
+            referenceId: createdPayment!.id,
+            description: `Customer payment for sale ${sale.saleNumber}${data.paymentReference ? ` (Ref: ${data.paymentReference})` : ""}`,
+            idempotencyKey: `customer_pay:${createdPayment!.id}`,
+            occurredAt: paidAt,
+            recordedBy: params.actorUserId,
+          },
+          tx,
+        );
+      }
 
       await tx
         .update(sales)
@@ -946,6 +970,7 @@ export async function recordPayment(params: {
 
 export const recordRefundSchema = z.object({
   paymentId: z.string().uuid("Select a valid payment."),
+  financialAccountId: z.string().uuid().optional().or(z.literal("")),
   amountMajor: z.string().trim().min(1, "Refund amount is required."),
   manualExchangeRate: z.string().trim().optional(),
   reason: z.string().trim().min(3, "Refund reason is required.").max(500),
@@ -1064,6 +1089,7 @@ export async function recordRefund(params: {
           organizationId: params.organizationId,
           paymentId: payment.id,
           saleId: payment.saleId,
+          financialAccountId: data.financialAccountId || null,
           refundReference: data.refundReference,
           idempotencyKey: data.idempotencyKey,
           status: "recorded",
@@ -1084,6 +1110,27 @@ export async function recordRefund(params: {
         nextPaymentRefunded >= payment.amountMinor
           ? "refunded"
           : "partially_refunded";
+
+      // Post refund outflow to the selected Cash/Bank/MFS account atomically
+      if (data.financialAccountId) {
+        await postAccountTransactionAtomic(
+          {
+            organizationId: params.organizationId,
+            financialAccountId: data.financialAccountId,
+            direction: "outflow",
+            transactionType: "customer_refund",
+            currency: payment.currency,
+            amountMinor: refundMinor,
+            referenceType: "refund",
+            referenceId: createdRefund!.id,
+            description: `Refund for payment ${payment.id.slice(0, 8)}: ${data.reason}`,
+            idempotencyKey: `customer_refund:${createdRefund!.id}`,
+            occurredAt: refundedAt,
+            recordedBy: params.actorUserId,
+          },
+          tx,
+        );
+      }
 
       await tx
         .update(payments)

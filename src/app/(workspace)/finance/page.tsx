@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { formatMoneyDisplay } from "@/modules/currency";
-import { getFinanceOverview } from "@/modules/finance/service";
+import {
+  getFinanceOverview,
+  getFinancialReconciliationReport,
+} from "@/modules/finance/service";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
 import { FinanceClient } from "./finance-client";
@@ -17,11 +20,18 @@ export default async function FinancePage() {
   });
 
   let data;
+  let reconciliation;
   try {
-    data = await getFinanceOverview({
-      organizationId: ctx.organization.id,
-      actorRole: ctx.membership.role,
-    });
+    [data, reconciliation] = await Promise.all([
+      getFinanceOverview({
+        organizationId: ctx.organization.id,
+        actorRole: ctx.membership.role,
+      }),
+      getFinancialReconciliationReport({
+        organizationId: ctx.organization.id,
+        actorRole: ctx.membership.role,
+      }),
+    ]);
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
     const causeMsg =
@@ -151,6 +161,51 @@ export default async function FinancePage() {
         )}
       </section>
 
+      {/* Cash / Bank / MFS Breakdown */}
+      {data.byCurrency.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="m-0 text-base font-bold">Available Funds by Account Type</h2>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {data.byCurrency.map((row) => (
+              <div key={row.currency} className="surface-card p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-sm font-bold">{row.currency}</span>
+                  <span className="font-mono text-lg font-bold tabular-nums">
+                    {formatMoneyDisplay(row.cashBalanceMinor, row.currency)}
+                  </span>
+                </div>
+                <dl className="m-0 grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
+                  <div className="surface-card-soft p-2.5">
+                    <dt style={{ color: "var(--text-muted)" }}>Cash</dt>
+                    <dd className="m-0 mt-0.5 font-mono font-semibold">
+                      {formatMoneyDisplay(row.totalCashOnlyMinor, row.currency)}
+                    </dd>
+                  </div>
+                  <div className="surface-card-soft p-2.5">
+                    <dt style={{ color: "var(--text-muted)" }}>Bank</dt>
+                    <dd className="m-0 mt-0.5 font-mono font-semibold">
+                      {formatMoneyDisplay(row.totalBankOnlyMinor, row.currency)}
+                    </dd>
+                  </div>
+                  <div className="surface-card-soft p-2.5">
+                    <dt style={{ color: "var(--text-muted)" }}>MFS</dt>
+                    <dd className="m-0 mt-0.5 font-mono font-semibold">
+                      {formatMoneyDisplay(row.totalMfsOnlyMinor, row.currency)}
+                    </dd>
+                  </div>
+                  <div className="surface-card-soft p-2.5">
+                    <dt style={{ color: "var(--text-muted)" }}>Digital Acq.</dt>
+                    <dd className="m-0 mt-0.5 font-mono font-semibold">
+                      {formatMoneyDisplay(row.digitalAccountAcquisitionMinor, row.currency)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <FinanceClient
         organizationId={ctx.organization.id}
         baseCurrency={ctx.organization.baseCurrency}
@@ -160,6 +215,9 @@ export default async function FinancePage() {
           accountType: a.accountType,
           institutionName: a.institutionName,
           currency: a.currency,
+          openingBalanceDisplay: formatMoneyDisplay(a.openingBalanceMinor, a.currency),
+          moneyInDisplay: formatMoneyDisplay(a.totalInMinor, a.currency),
+          moneyOutDisplay: formatMoneyDisplay(a.totalOutMinor, a.currency),
           currentBalanceDisplay: formatMoneyDisplay(a.currentBalanceMinor, a.currency),
           status: a.status,
         }))}
@@ -180,6 +238,70 @@ export default async function FinancePage() {
         canTransfer={hasRolePermission(ctx.membership.role, { finance: ["transfer"] })}
         canVoid={hasRolePermission(ctx.membership.role, { finance: ["void"] })}
       />
+
+      {/* Read-Only Account Reconciliation Check */}
+      {reconciliation && reconciliation.items.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0 text-base font-bold">
+              Account Balance Reconciliation
+            </h2>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+              style={{
+                backgroundColor: reconciliation.allReconciled
+                  ? "var(--status-ok-bg)"
+                  : "var(--status-warn-bg)",
+                color: reconciliation.allReconciled
+                  ? "var(--status-ok-fg)"
+                  : "var(--status-warn-fg)",
+              }}
+            >
+              {reconciliation.allReconciled
+                ? "All accounts reconciled"
+                : `${reconciliation.mismatchCount} mismatch(es) detected`}
+            </span>
+          </div>
+          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Account reconciliation">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Opening</th>
+                  <th scope="col">Total in</th>
+                  <th scope="col">Total out</th>
+                  <th scope="col">Expected</th>
+                  <th scope="col">Displayed</th>
+                  <th scope="col">Difference</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reconciliation.items.map((r) => (
+                  <tr key={r.accountId}>
+                    <th scope="row" className="font-semibold">
+                      <Link
+                        href={`/finance/accounts/${r.accountId}`}
+                        className="hover:underline"
+                        style={{ color: "var(--accent-blue)" }}
+                      >
+                        {r.accountName}
+                      </Link>
+                    </th>
+                    <td className="font-mono text-xs tabular-nums">{formatMoneyDisplay(r.openingBalanceMinor, r.currency)}</td>
+                    <td className="font-mono text-xs tabular-nums">{formatMoneyDisplay(r.totalInflowsMinor, r.currency)}</td>
+                    <td className="font-mono text-xs tabular-nums">{formatMoneyDisplay(r.totalOutflowsMinor, r.currency)}</td>
+                    <td className="font-mono text-xs font-semibold tabular-nums">{formatMoneyDisplay(r.expectedBalanceMinor, r.currency)}</td>
+                    <td className="font-mono text-xs font-semibold tabular-nums">{formatMoneyDisplay(r.displayedBalanceMinor, r.currency)}</td>
+                    <td className="font-mono text-xs font-bold tabular-nums">{formatMoneyDisplay(r.differenceMinor, r.currency)}</td>
+                    <td className="text-xs font-semibold">{r.isReconciled ? "OK" : "Mismatch"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

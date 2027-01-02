@@ -28,6 +28,7 @@ import {
   parseMajorToMinorUnits,
 } from "@/modules/currency";
 import { findLatestEffectiveRate } from "@/modules/exchange-rates/repository";
+import { postAccountTransactionAtomic } from "@/modules/finance/ledger";
 import { deriveInventoryStatus } from "@/modules/inventory/service";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 
@@ -543,6 +544,7 @@ export async function receivePurchaseOrderItem(params: {
 
 export const recordSupplierPaymentSchema = z.object({
   purchaseOrderId: z.string().uuid(),
+  financialAccountId: z.string().uuid().optional().nullable(),
   amountMajor: z.string().trim().min(1),
   paymentMethod: z.enum(PAYMENT_METHODS),
   paymentReference: z.string().trim().max(120).optional().nullable(),
@@ -605,12 +607,14 @@ export async function recordSupplierPayment(params: {
               },
             });
 
+      const paidAt = parsed.paidAt ? new Date(parsed.paidAt) : new Date();
       const [payment] = await tx
         .insert(supplierPayments)
         .values({
           organizationId: params.organizationId,
           supplierId: po.supplierId,
           purchaseOrderId: po.id,
+          financialAccountId: parsed.financialAccountId || null,
           paymentReference: parsed.paymentReference || null,
           idempotencyKey: parsed.idempotencyKey || null,
           paymentMethod: parsed.paymentMethod,
@@ -619,11 +623,31 @@ export async function recordSupplierPayment(params: {
           baseCurrencySnapshot: po.baseCurrencySnapshot,
           exchangeRateToBase: po.exchangeRateToBase,
           amountBaseMinor,
-          paidAt: parsed.paidAt ? new Date(parsed.paidAt) : new Date(),
+          paidAt,
           notes: parsed.notes || null,
           recordedBy: params.actorUserId,
         })
         .returning();
+
+      if (parsed.financialAccountId) {
+        await postAccountTransactionAtomic(
+          {
+            organizationId: params.organizationId,
+            financialAccountId: parsed.financialAccountId,
+            direction: "outflow",
+            transactionType: "supplier_payment",
+            currency: po.currency,
+            amountMinor,
+            referenceType: "supplier_payment",
+            referenceId: payment!.id,
+            description: `Supplier payment for PO ${po.poNumber}${parsed.paymentReference ? ` (Ref: ${parsed.paymentReference})` : ""}`,
+            idempotencyKey: `supplier_pay:${payment!.id}`,
+            occurredAt: paidAt,
+            recordedBy: params.actorUserId,
+          },
+          tx,
+        );
+      }
 
       const nextPaid = po.paidMinor + amountMinor;
       await tx

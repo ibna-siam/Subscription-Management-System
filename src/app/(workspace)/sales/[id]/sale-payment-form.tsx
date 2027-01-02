@@ -11,21 +11,27 @@ export function SalePaymentForm({
   saleId,
   saleCurrency,
   remainingMajor,
+  financialAccounts = [],
 }: {
   organizationId: string;
   saleId: string;
   saleCurrency: string;
   remainingMajor: string;
+  financialAccounts?: Array<{ id: string; label: string }>;
 }) {
   const router = useRouter();
   const amtId = useId();
   const methodId = useId();
+  const accId = useId();
   const refId = useId();
   const dateId = useId();
 
   const [amountMajor, setAmountMajor] = useState(remainingMajor);
   const [paymentMethod, setPaymentMethod] =
     useState<(typeof PAYMENT_METHODS)[number]>("bank_transfer");
+  const [financialAccountId, setFinancialAccountId] = useState(
+    financialAccounts[0]?.id ?? "",
+  );
   const [paymentReference, setPaymentReference] = useState("");
   const [paidAt, setPaidAt] = useState(() =>
     new Date().toISOString().slice(0, 16),
@@ -45,6 +51,7 @@ export function SalePaymentForm({
       const res = await recordPaymentAction({
         expectedOrganizationId: organizationId,
         saleId,
+        financialAccountId: financialAccountId || undefined,
         amountMajor,
         currency: saleCurrency,
         paymentMethod,
@@ -118,6 +125,24 @@ export function SalePaymentForm({
             {PAYMENT_METHODS.map((m) => (
               <option key={m} value={m}>
                 {m.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1 sm:col-span-3">
+          <label htmlFor={accId} className="text-xs font-medium">
+            Deposit account
+          </label>
+          <select
+            id={accId}
+            value={financialAccountId}
+            onChange={(e) => setFinancialAccountId(e.target.value)}
+            className="field-input text-xs"
+          >
+            <option value="">No account selected</option>
+            {financialAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
               </option>
             ))}
           </select>

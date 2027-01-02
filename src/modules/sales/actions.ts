@@ -59,6 +59,7 @@ export async function createSaleAction(input: {
 export async function recordPaymentAction(input: {
   expectedOrganizationId?: string;
   saleId: string;
+  financialAccountId?: string;
   subscriptionId?: string;
   renewalEventId?: string;
   amountMajor: string;
@@ -93,6 +94,7 @@ export async function recordPaymentAction(input: {
     revalidatePath("/renewals");
     revalidatePath("/notifications");
     revalidatePath("/dashboard");
+    revalidatePath("/finance");
     return actionSuccess(
       { id: res.payment.id, saleStatus: res.saleStatus },
       correlationId,
@@ -105,6 +107,7 @@ export async function recordPaymentAction(input: {
 export async function recordRefundAction(input: {
   expectedOrganizationId?: string;
   paymentId: string;
+  financialAccountId?: string;
   amountMajor: string;
   manualExchangeRate?: string;
   reason: string;
@@ -133,6 +136,7 @@ export async function recordRefundAction(input: {
     revalidatePath("/sales");
     revalidatePath("/subscriptions");
     revalidatePath("/dashboard");
+    revalidatePath("/finance");
     return actionSuccess({ id: created.id }, correlationId);
   } catch (error) {
     return actionFailure(error, correlationId, { module: "refunds" });

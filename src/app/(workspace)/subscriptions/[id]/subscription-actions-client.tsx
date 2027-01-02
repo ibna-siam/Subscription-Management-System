@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   cancelSubscriptionAction,
   createRenewalSaleAction,
@@ -44,6 +45,7 @@ export function SubscriptionActionsClient({
   const sameProductPlans = replacementPlans.filter((p) => p.isSameProduct !== false);
   const otherProductPlans = replacementPlans.filter((p) => p.isSameProduct === false);
   const [reason, setReason] = useState("Customer requested cancellation");
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
     title: string;
@@ -201,24 +203,7 @@ export function SubscriptionActionsClient({
             <button
               type="button"
               disabled={isPending}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "Cancel this subscription immediately? This action cannot be undone.",
-                  )
-                ) {
-                  return;
-                }
-                run(
-                  () =>
-                    cancelSubscriptionAction({
-                      expectedOrganizationId: organizationId,
-                      subscriptionId,
-                      reason,
-                    }),
-                  "Subscription canceled",
-                );
-              }}
+              onClick={() => setConfirmCancelOpen(true)}
               className="btn-danger text-xs"
             >
               {isPending ? "Canceling..." : "Cancel now"}
@@ -245,6 +230,28 @@ export function SubscriptionActionsClient({
           </p>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmCancelOpen}
+        title="Cancel subscription immediately?"
+        description={`This will permanently cancel this subscription with reason "${reason.trim() || "Customer requested cancellation"}". This action cannot be undone.`}
+        confirmLabel="Cancel subscription"
+        cancelLabel="Keep active"
+        isDanger
+        isPending={isPending}
+        onConfirm={() => {
+          setConfirmCancelOpen(false);
+          run(
+            () =>
+              cancelSubscriptionAction({
+                expectedOrganizationId: organizationId,
+                subscriptionId,
+                reason,
+              }),
+            "Subscription canceled",
+          );
+        }}
+        onCancel={() => setConfirmCancelOpen(false)}
+      />
     </div>
   );
 }

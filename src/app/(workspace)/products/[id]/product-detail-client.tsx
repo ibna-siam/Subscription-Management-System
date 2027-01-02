@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FULFILLMENT_MODES, PRODUCT_TYPES } from "@/db/schema";
 import {
   toggleProductActiveAction,
@@ -31,6 +32,7 @@ export function ProductDetailActions({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showEdit, setShowEdit] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const [name, setName] = useState(product.name);
   const [description, setDescription] = useState(product.description);
   const [productType, setProductType] = useState(product.productType);
@@ -71,13 +73,8 @@ export function ProductDetailActions({
     });
   }
 
-  function handleToggleActive() {
-    if (product.isActive) {
-      const confirmed = window.confirm(
-        "Archive this product? Archived products and their plans cannot be selected for new sales until restored. Historical sales remain unchanged.",
-      );
-      if (!confirmed) return;
-    }
+  function executeToggleActive() {
+    setConfirmArchiveOpen(false);
     setFeedback(null);
     startTransition(async () => {
       const res = await toggleProductActiveAction({
@@ -99,6 +96,14 @@ export function ProductDetailActions({
       });
       router.refresh();
     });
+  }
+
+  function handleToggleActive() {
+    if (product.isActive) {
+      setConfirmArchiveOpen(true);
+      return;
+    }
+    executeToggleActive();
   }
 
   if (!canUpdate && !canArchive) return null;
@@ -221,6 +226,17 @@ export function ProductDetailActions({
           </form>
         </section>
       ) : null}
+      <ConfirmDialog
+        open={confirmArchiveOpen}
+        title="Archive product?"
+        description="Archived products and their plans cannot be selected for new sales until restored. Historical sales remain unchanged."
+        confirmLabel="Archive product"
+        cancelLabel="Cancel"
+        isDanger
+        isPending={isPending}
+        onConfirm={executeToggleActive}
+        onCancel={() => setConfirmArchiveOpen(false)}
+      />
     </div>
   );
 }

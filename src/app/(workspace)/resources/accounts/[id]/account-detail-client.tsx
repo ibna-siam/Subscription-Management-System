@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
   allocateSeatAction,
@@ -64,6 +65,8 @@ export function AccountDetailClient({
   const [seatLabel, setSeatLabel] = useState("");
   const [notes, setNotes] = useState("");
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+  const [releaseTargetId, setReleaseTargetId] = useState<string | null>(null);
+  const [releaseReason, setReleaseReason] = useState("Seat released by operator");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -89,23 +92,22 @@ export function AccountDetailClient({
     });
   }
 
-  function handleRelease(allocationId: string) {
-    const customReason = window.prompt(
-      "Optional reason for releasing this seat (leave blank for default):",
-      "Seat released by operator",
-    );
-    if (customReason === null) return;
+  function executeRelease() {
+    if (!releaseTargetId) return;
+    const id = releaseTargetId;
+    setReleaseTargetId(null);
     setErrorMsg(null);
     startTransition(async () => {
       const res = await releaseAllocationAction({
-        allocationId,
+        allocationId: id,
         digitalAccountId: account.id,
-        reason: customReason.trim() || "Seat released by operator",
+        reason: releaseReason.trim() || "Seat released by operator",
       });
       if (!res.ok) {
         setErrorMsg(res.error.message);
         return;
       }
+      setReleaseReason("Seat released by operator");
       router.refresh();
     });
   }
@@ -351,7 +353,10 @@ export function AccountDetailClient({
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => handleRelease(al.id)}
+                          onClick={() => {
+                            setReleaseTargetId(al.id);
+                            setReleaseReason("Seat released by operator");
+                          }}
                           className="btn-secondary px-2.5 py-1 text-xs"
                           style={{ minBlockSize: "2rem" }}
                         >
@@ -370,6 +375,17 @@ export function AccountDetailClient({
           </div>
         )}
       </section>
+      <ConfirmDialog
+        open={Boolean(releaseTargetId)}
+        title="Release allocated seat?"
+        description="This will free up the seat on this digital account so it can be allocated to another subscription."
+        confirmLabel="Release seat"
+        cancelLabel="Cancel"
+        isDanger
+        isPending={isPending}
+        onConfirm={executeRelease}
+        onCancel={() => setReleaseTargetId(null)}
+      />
     </div>
   );
 }

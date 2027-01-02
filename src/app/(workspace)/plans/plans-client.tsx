@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   createPlanAction,
   togglePlanActiveAction,
@@ -302,6 +303,7 @@ export function PlanRowActions({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const [name, setName] = useState(plan.name);
   const [priceMajor, setPriceMajor] = useState(plan.priceMajor);
   const [currency, setCurrency] = useState(plan.currency);
@@ -337,16 +339,8 @@ export function PlanRowActions({
     });
   }
 
-  function handleToggle() {
-    if (plan.isActive) {
-      if (
-        !window.confirm(
-          `Archive plan '${plan.name}'? Archived plans cannot be selected for new sales or renewals until restored.`,
-        )
-      ) {
-        return;
-      }
-    }
+  function executeToggle() {
+    setConfirmArchiveOpen(false);
     setErr(null);
     startTransition(async () => {
       const res = await togglePlanActiveAction({
@@ -361,6 +355,14 @@ export function PlanRowActions({
       }
       router.refresh();
     });
+  }
+
+  function handleToggle() {
+    if (plan.isActive) {
+      setConfirmArchiveOpen(true);
+      return;
+    }
+    executeToggle();
   }
 
   return (
@@ -482,6 +484,17 @@ export function PlanRowActions({
           </div>
         </form>
       ) : null}
+      <ConfirmDialog
+        open={confirmArchiveOpen}
+        title={`Archive plan "${plan.name}"?`}
+        description="Archived plans cannot be selected for new sales or renewals until restored."
+        confirmLabel="Archive plan"
+        cancelLabel="Cancel"
+        isDanger
+        isPending={isPending}
+        onConfirm={executeToggle}
+        onCancel={() => setConfirmArchiveOpen(false)}
+      />
     </div>
   );
 }

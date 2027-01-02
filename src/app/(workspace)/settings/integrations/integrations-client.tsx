@@ -12,6 +12,8 @@ import type {
 } from "@/db/schema";
 import {
   disconnectIntegrationAction,
+  sendTestEmailIntegrationAction,
+  sendTestTelegramIntegrationAction,
   testResendIntegrationAction,
   testTelegramIntegrationAction,
   upsertResendIntegrationAction,
@@ -77,6 +79,8 @@ export function IntegrationsClient({
   const [telegramEnabled, setTelegramEnabled] = useState(
     telegram.status === "not_connected" ? true : telegram.isEnabled,
   );
+  const [testEmailTo, setTestEmailTo] = useState("");
+  const [testChatId, setTestChatId] = useState("");
 
   const [confirmDisconnect, setConfirmDisconnect] =
     useState<IntegrationProvider | null>(null);
@@ -185,6 +189,56 @@ export function IntegrationsClient({
           : res.data.ok
             ? "Telegram bot verified"
             : "Telegram verification failed",
+        message: res.data.message,
+      });
+      router.refresh();
+    });
+  }
+
+  function handleSendTestEmail() {
+    if (!testEmailTo.trim()) {
+      setNotice({
+        tone: "error",
+        title: "Recipient required",
+        message: "Enter an authorized staff email address to send a test email.",
+      });
+      return;
+    }
+    setNotice(null);
+    startTransition(async () => {
+      const res = await sendTestEmailIntegrationAction(testEmailTo.trim());
+      if (!res.ok) {
+        setNotice({ tone: "error", title: "Test email failed", message: res.error.message });
+        return;
+      }
+      setNotice({
+        tone: res.data.ok ? (res.data.simulated ? "info" : "success") : "error",
+        title: res.data.ok ? "Test email sent" : "Test email failed",
+        message: res.data.message,
+      });
+      router.refresh();
+    });
+  }
+
+  function handleSendTestTelegram() {
+    if (!testChatId.trim()) {
+      setNotice({
+        tone: "error",
+        title: "Chat ID required",
+        message: "Enter an authorized staff Telegram chat ID to send a test message.",
+      });
+      return;
+    }
+    setNotice(null);
+    startTransition(async () => {
+      const res = await sendTestTelegramIntegrationAction(testChatId.trim());
+      if (!res.ok) {
+        setNotice({ tone: "error", title: "Test message failed", message: res.error.message });
+        return;
+      }
+      setNotice({
+        tone: res.data.ok ? (res.data.simulated ? "info" : "success") : "error",
+        title: res.data.ok ? "Test message delivered" : "Test message failed",
         message: res.data.message,
       });
       router.refresh();
@@ -402,7 +456,7 @@ export function IntegrationsClient({
                     className="btn-secondary text-xs"
                   >
                     <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
-                    Test connection
+                    Verify API
                   </button>
                   {resend.status !== "not_connected" ? (
                     <button
@@ -415,6 +469,27 @@ export function IntegrationsClient({
                     </button>
                   ) : null}
                 </div>
+                {resend.status !== "not_connected" ? (
+                  <div className="surface-card-soft flex flex-wrap items-center gap-2 p-3">
+                    <input
+                      type="email"
+                      value={testEmailTo}
+                      onChange={(e) => setTestEmailTo(e.target.value)}
+                      placeholder="Staff email for test delivery"
+                      aria-label="Staff email for test delivery"
+                      className="field-input flex-1 text-xs"
+                      style={{ minBlockSize: "2.125rem" }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={handleSendTestEmail}
+                      className="btn-secondary min-h-8 px-3 py-1 text-xs"
+                    >
+                      Send test email
+                    </button>
+                  </div>
+                ) : null}
               </form>
             ) : null}
           </div>
@@ -547,7 +622,7 @@ export function IntegrationsClient({
                     className="btn-secondary text-xs"
                   >
                     <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
-                    Test connection
+                    Verify bot
                   </button>
                   {telegram.status !== "not_connected" ? (
                     <button
@@ -560,6 +635,27 @@ export function IntegrationsClient({
                     </button>
                   ) : null}
                 </div>
+                {telegram.status !== "not_connected" ? (
+                  <div className="surface-card-soft flex flex-wrap items-center gap-2 p-3">
+                    <input
+                      type="text"
+                      value={testChatId}
+                      onChange={(e) => setTestChatId(e.target.value)}
+                      placeholder="Staff chat ID for test message"
+                      aria-label="Staff Telegram chat ID for test message"
+                      className="field-input flex-1 font-mono text-xs"
+                      style={{ minBlockSize: "2.125rem" }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={handleSendTestTelegram}
+                      className="btn-secondary min-h-8 px-3 py-1 text-xs"
+                    >
+                      Send test message
+                    </button>
+                  </div>
+                ) : null}
               </form>
             ) : null}
           </div>

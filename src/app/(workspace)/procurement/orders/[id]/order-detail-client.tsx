@@ -14,6 +14,7 @@ export function OrderDetailClient({
   po,
   items,
   payments,
+  financialAccounts = [],
   canReceive,
   canPay,
 }: {
@@ -44,12 +45,16 @@ export function OrderDetailClient({
     amountDisplay: string;
     paidAt: string;
   }>;
+  financialAccounts?: Array<{ id: string; label: string }>;
   canReceive: boolean;
   canPay: boolean;
 }) {
   const router = useRouter();
   const [receiveQtyByItem, setReceiveQtyByItem] = useState<Record<string, string>>({});
   const [amountMajor, setAmountMajor] = useState("");
+  const [financialAccountId, setFinancialAccountId] = useState(
+    financialAccounts[0]?.id ?? "",
+  );
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "bank_transfer" | "mfs" | "card" | "other"
   >("bank_transfer");
@@ -81,6 +86,7 @@ export function OrderDetailClient({
     startTransition(async () => {
       const res = await recordSupplierPaymentAction({
         purchaseOrderId: po.id,
+        financialAccountId: financialAccountId || null,
         amountMajor,
         paymentMethod,
         paymentReference: paymentReference || null,
@@ -264,6 +270,19 @@ export function OrderDetailClient({
               <option value="mfs">MFS</option>
               <option value="card">Card</option>
               <option value="other">Other</option>
+            </select>
+            <select
+              value={financialAccountId}
+              onChange={(e) => setFinancialAccountId(e.target.value)}
+              aria-label="Paying account"
+              className="field-input text-xs sm:col-span-4"
+            >
+              <option value="">No account selected</option>
+              {financialAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
             </select>
             <input
               value={paymentReference}

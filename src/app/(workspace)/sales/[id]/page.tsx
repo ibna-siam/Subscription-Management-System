@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { getDb } from "@/db/client";
 import {
   formatMinorUnitsToMajorString,
   formatMoneyDisplay,
 } from "@/modules/currency";
+import { listActiveFinancialAccountsSafe } from "@/modules/finance/ledger";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
 import { getSaleDetailForTenant } from "@/modules/sales/service";
@@ -38,6 +40,16 @@ export default async function SaleDetailPage({
   }
 
   const { sale, customer, items, payments, refunds, linkedSubscriptionId } = detail;
+  const financialAccounts = await listActiveFinancialAccountsSafe(
+    ctx.organization.id,
+    getDb(),
+  );
+  const matchingAccounts = financialAccounts
+    .filter((a) => a.currency === sale.currency)
+    .map((a) => ({
+      id: a.id,
+      label: `${a.name} (${a.accountType.toUpperCase()} — ${formatMoneyDisplay(a.currentBalanceMinor, a.currency)})`,
+    }));
   const remaining = sale.totalMinor - sale.paidMinor;
   const canRecordPayment =
     hasRolePermission(ctx.membership.role, { payments: ["record"] }) &&
@@ -123,6 +135,7 @@ export default async function SaleDetailPage({
           saleId={sale.id}
           saleCurrency={sale.currency}
           remainingMajor={formatMinorUnitsToMajorString(remaining, sale.currency)}
+          financialAccounts={matchingAccounts}
         />
       ) : null}
 
