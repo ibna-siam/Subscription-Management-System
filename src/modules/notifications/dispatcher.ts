@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getPoolDb, withTransaction } from "@/db/client";
-import { notifications, type NotificationStatus } from "@/db/schema";
+import {
+  notifications,
+  type NotificationStatus,
+  organizationIntegrations,
+} from "@/db/schema";
 import { sendTransactionalEmail } from "@/lib/email";
 import { logger } from "@/lib/logger";
+import {
+  resolveOrganizationEmailCredentials,
+  resolveOrganizationTelegramCredentials,
+} from "@/modules/integrations/provider-resolver";
 import { claimDueNotificationsAtomic } from "./repository";
 import { escapeTelegramHtml, sendTelegramMessage } from "./telegram";
 
@@ -73,6 +81,40 @@ export async function runNotificationDispatcherJob(params?: {
 
   for (const row of claimed) {
     if (row.channel === "email") {
+      // Phase 8 BYOK: resolve credentials strictly for this row's organizationId
+      const byokEmail = params?.emailEnvOverrides
+        ? {
+            source: "byok" as const,
+            apiKey: params.emailEnvOverrides.RESEND_API_KEY,
+            fromHeader: params.emailEnvOverrides.EMAIL_FROM,
+          }
+        : await resolveOrganizationEmailCredentials({
+            organizationId: row.organization_id,
+            executor: poolDb,
+          });
+
+      if (byokEmail.source === "demo_simulated") {
+        await poolDb
+          .update(notifications)
+          .set({
+            status: "skipped",
+            lastError: byokEmail.reason ?? "Demo simulated — no external send.",
+            leaseExpiresAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(notifications.id, row.id));
+        summary.failedPermanent += 1;
+        continue;
+      }
+
+      const emailOverrides =
+        byokEmail.source === "byok" && byokEmail.apiKey && byokEmail.fromHeader
+          ? {
+              RESEND_API_KEY: byokEmail.apiKey,
+              EMAIL_FROM: byokEmail.fromHeader,
+            }
+          : params?.emailEnvOverrides;
+
       const outcome = await sendTransactionalEmail(
         {
           to: row.recipient,
@@ -82,10 +124,11 @@ export async function runNotificationDispatcherJob(params?: {
           category: "staff_invitation",
           correlationId,
         },
-        params?.emailEnvOverrides,
+        emailOverrides,
       );
 
       if (outcome.delivered) {
+        const sentAt = new Date();
         await poolDb
           .update(notifications)
           .set({
@@ -93,11 +136,15 @@ export async function runNotificationDispatcherJob(params?: {
             providerMessageId: outcome.providerMessageId,
             providerStatusCode: 200,
             lastError: null,
-            sentAt: new Date(),
+            sentAt,
             leaseExpiresAt: null,
-            updatedAt: new Date(),
+            updatedAt: sentAt,
           })
           .where(eq(notifications.id, row.id));
+        await poolDb
+          .update(organizationIntegrations)
+          .set({ lastDeliveredAt: sentAt, updatedAt: sentAt })
+          .where(eq(organizationIntegrations.organizationId, row.organization_id));
         summary.sent += 1;
       } else {
         const isConfigMissing =
@@ -131,14 +178,40 @@ export async function runNotificationDispatcherJob(params?: {
       continue;
     }
 
-    // Telegram channel
+    // Telegram channel (Phase 8 BYOK: resolve strictly per organizationId)
+    const byokTg = params?.telegramEnvOverrides
+      ? {
+          source: "byok" as const,
+          botToken: params.telegramEnvOverrides.TELEGRAM_BOT_TOKEN,
+        }
+      : await resolveOrganizationTelegramCredentials({
+          organizationId: row.organization_id,
+          executor: poolDb,
+        });
+
+    if (byokTg.source === "demo_simulated") {
+      await poolDb
+        .update(notifications)
+        .set({
+          status: "skipped",
+          lastError: byokTg.reason ?? "Demo simulated — no external send.",
+          leaseExpiresAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(notifications.id, row.id));
+      summary.failedPermanent += 1;
+      continue;
+    }
+
     const tgOutcome = await sendTelegramMessage(
       {
         chatId: row.recipient,
         text: row.body_text,
         correlationId,
       },
-      params?.telegramEnvOverrides,
+      byokTg.source === "byok" && byokTg.botToken
+        ? { TELEGRAM_BOT_TOKEN: byokTg.botToken }
+        : params?.telegramEnvOverrides,
     );
 
     if (tgOutcome.ok) {
@@ -227,7 +300,7 @@ export async function applyResendWebhookEvent(params: {
       ...(params.reason ? { lastError: params.reason } : {}),
       updatedAt: now,
     })
-    .where(and(eq(notifications.providerMessageId, params.providerMessageId)))
+    .where(eq(notifications.providerMessageId, params.providerMessageId))
     .returning({ id: notifications.id });
 
   return { updated: updated.length > 0, mappedStatus };

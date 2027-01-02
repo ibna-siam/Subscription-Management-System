@@ -15,6 +15,7 @@ import {
   MailPlus,
   Menu,
   Package,
+  PlugZap,
   ReceiptText,
   RefreshCw,
   RotateCcw,
@@ -233,6 +234,12 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         visible: (role) =>
           hasRolePermission(role, { settings: ["read"] }) ||
           hasRolePermission(role, { organization: ["update"] }),
+      },
+      {
+        href: "/settings/integrations",
+        label: "Integrations (BYOK)",
+        icon: PlugZap,
+        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
       },
       {
         href: "/activity-logs",

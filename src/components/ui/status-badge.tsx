@@ -14,6 +14,7 @@ export function StatusBadge({ status }: { status: string }) {
       "available",
       "in_stock",
       "received",
+      "connected",
     ].includes(normalized)
   ) {
     bg = "var(--status-ok-bg)";
@@ -36,6 +37,7 @@ export function StatusBadge({ status }: { status: string }) {
       "low_stock",
       "partially_received",
       "ordered",
+      "configuration_required",
     ].includes(normalized)
   ) {
     bg = "var(--status-warn-bg)";
@@ -52,6 +54,7 @@ export function StatusBadge({ status }: { status: string }) {
       "voided",
       "suspended",
       "out_of_stock",
+      "connection_failed",
     ].includes(normalized)
   ) {
     bg = "var(--status-danger-bg)";
@@ -59,7 +62,8 @@ export function StatusBadge({ status }: { status: string }) {
   } else if (
     normalized === "paused" ||
     normalized === "open" ||
-    normalized === "fully_allocated"
+    normalized === "fully_allocated" ||
+    normalized === "demo"
   ) {
     bg = "var(--accent-blue-soft)";
     fg = "var(--accent-blue)";

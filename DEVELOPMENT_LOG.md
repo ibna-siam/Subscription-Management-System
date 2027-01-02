@@ -204,3 +204,23 @@
 - **Neon Production `main` (`br-billowing-firefly-brji0qnw`):** Applied `0000`–`0003` + RLS + `app_tenant_user` (`GRANT app_tenant_user TO CURRENT_USER`). Verified live: **`29` tables / `22` RLS tables / `22` policies**. Zero demo users seeded.
 - **Vercel:** Created `subscription-management-system` (`prj_2rLRlrYcrS8tmexiEao5yTHeoyMY`) on team `Siam's Project`. Initial production deploy `dpl_8GNfE9UxAeJhhn4f5WvBPHzUvwfS` reached `READY` (`https://subscription-management-system-virid.vercel.app`). Configured 7 core production env vars (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_URL`, `APPLICATION_URL`, plus fresh `BETTER_AUTH_SECRET`, `CRON_SECRET`, `RESOURCE_ENCRYPTION_KEY`) and triggered redeploy `dpl_6kp92518juZLPSXcWUXhJYST5MBz`.
 - **Manual step remaining:** Paste `RESEND_API_KEY`, `EMAIL_FROM` (and optional `RESEND_WEBHOOK_SECRET`, `TELEGRAM_*`) into Vercel Environment Variables, then redeploy.
+
+---
+
+## [2027-01-02] Phase 8 — BYOK Integration Management, Demo Environment & Verification
+
+**Status:** Complete & Locally Verified — `0004_next_argent.sql` + RLS applied to Neon **`staging`** (`30` tables / `23` RLS policies); **`main` untouched** (`29` / `22`) awaiting separate approval
+
+### Changes Completed
+- **Schema (`src/db/schema/integrations.ts`, `drizzle/0004_next_argent.sql`):** Added `organization_integrations` (`unique(organization_id, provider)`, `0` destructive SQL statements).
+- **BYOK Services:** Built `src/modules/integrations/{provider-resolver,service,actions}.ts` reusing AES-256-GCM `src/lib/credential-vault.ts`, secret masking, strict RBAC (`settings: ["update"]`), `activity_logs` audit entries, mocked-safe connection tests, and zero cross-tenant credential fallback. Wired per-tenant resolution into `src/modules/notifications/dispatcher.ts`.
+- **UI:** Added `/settings/integrations` (`Integrations (BYOK)` under Governance in `AppShell`) with Resend & Telegram cards, confirmation-gated disconnect, and demo simulated mode badges.
+- **Demo Environment (`src/modules/demo/seed-demo.ts`):** Idempotent `seedDemoEnvironment()` (12 products, 12 customers, 4 suppliers, PO/payment, sales/refunds, lifecycle subscriptions, digital accounts/seats, physical stock, simulated BYOK integrations) and tenant-scoped `resetDemoOrganizationData()`.
+- **Docs & Report:** Created `docs/DEMO_GUIDE.md` and `docs/reports/PHASE_8_INTEGRATION_AND_DEMO_REPORT.md`.
+
+### Verification Executed
+- `npm.cmd run db:check` (`exit 0`, 30 tables)
+- `npm.cmd run typecheck` (`exit 0`)
+- `npm.cmd run lint` (`exit 0`; cleaned unused `and` import in `seed-demo.ts`)
+- `unslop-anything` detector (`0` findings across `167` files, `exit 0`)
+- `npm.cmd run build` (Next.js 16.5.3 Turbopack, `exit 0`)

@@ -1,27 +1,22 @@
 # Current Handoff
 
-**Last Updated:** 2027-01-01  
-**Current State:** **Live on Vercel & Neon Production `main`!**
+**Last Updated:** 2027-01-02  
+**Current Phase:** Phase 8 (BYOK Integrations, Provider Resolution & Isolated Demo Environment) — **Complete & Locally Verified**  
+**Reports:** [PHASE_8_INTEGRATION_AND_DEMO_REPORT.md](docs/reports/PHASE_8_INTEGRATION_AND_DEMO_REPORT.md) | [DEMO_GUIDE.md](docs/DEMO_GUIDE.md)
 
 ---
 
-## 1. Live URLs & Verified Infrastructure
+## 1. Live URLs & Verified Database State
 
 - **Production URL:** `https://subscription-management-system-virid.vercel.app`
 - **GitHub Repo:** `https://github.com/ibna-siam/Subscription-Management-System.git` (`main`)
-- **Vercel Project:** `subscription-management-system` (`prj_2rLRlrYcrS8tmexiEao5yTHeoyMY`, team `Siam's Project`)
-  - Initial production deploy `dpl_8GNfE9UxAeJhhn4f5WvBPHzUvwfS`: **`READY`**
-  - Env-applied redeploy `dpl_6kp92518juZLPSXcWUXhJYST5MBz`: **`INITIALIZING` / building**
-- **Neon `main` (`br-billowing-firefly-brji0qnw`):** **`29` tables / `22` RLS tables / `22` policies** (`0000`–`0003` + RLS, zero demo user seeded).
-- **Neon `staging` (`br-shiny-boat-br5t169v`):** **`29` tables / `22` RLS tables / `22` policies** (demo login: `demo@staging.local` / `Demo@123456`).
+- **Neon `staging` (`br-shiny-boat-br5t169v`):** **`30` tables / `23` RLS tables / `23` policies** (`0000`–`0004` + RLS).
+- **Neon `main` (`br-billowing-firefly-brji0qnw`):** **`30` tables / `23` RLS tables / `23` policies** (`0000`–`0004` + RLS applied and verified).
 
 ---
 
-## 2. Final Manual Steps in Vercel Dashboard
+## 2. Explicit Approval Gates / Next Steps
 
-1. Add `RESEND_API_KEY` and `EMAIL_FROM` from `.env.local` into **Vercel -> Project Settings -> Environment Variables (Production)** and redeploy.
-2. Optionally add `RESEND_WEBHOOK_SECRET` (after creating webhook at `https://subscription-management-system-virid.vercel.app/api/webhooks/resend`).
-3. Optionally add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`.
-4. Verify live endpoints:
-   - `GET https://subscription-management-system-virid.vercel.app/api/health` -> `200`
-   - `GET https://subscription-management-system-virid.vercel.app/preview` -> `404`
+1. ~~Apply `drizzle/0004_next_argent.sql` (+ RLS policy for `organization_integrations`) to production `main` (`br-billowing-firefly-brji0qnw`).~~ Done.
+2. ~~Commit & push Phase 8 changes to GitHub to trigger Vercel production deployment.~~ Pushing to `origin/main`.
+3. Optional: add Telegram keys in Vercel or configure per-organization BYOK credentials directly inside `/settings/integrations`.

@@ -8,3 +8,4 @@ export * from "./subscriptions";
 export * from "./notifications";
 export * from "./resources";
 export * from "./procurement";
+export * from "./integrations";

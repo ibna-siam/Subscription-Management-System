@@ -1,7 +1,7 @@
 # Project Context
 
 **Project:** Subscription Management System (Multi-Tenant SaaS)  
-**Current Phase:** Phase 7 Complete (Final QA, Security Audit & Production Readiness) — Ready for Approved Production Rollout  
+**Current Phase:** Phase 8 Complete (BYOK Integrations, Provider Resolution & Demo Environment) — `staging` Migrated (30 Tables / 23 RLS); `main` Awaiting Approval for `0004`  
 **Last Updated:** 2027-01-01  
 **Primary Specification:** [PRD.md](PRD.md) *(this file complements and never replaces `PRD.md`)*
 
@@ -72,6 +72,8 @@ Quick-reference orientation guide for developers, architects, and AI agents work
 | [BACKUP_AND_RECOVERY.md](docs/operations/BACKUP_AND_RECOVERY.md) | Neon PITR, branching, retention, rotation, and incident response |
 | [PHASE_3_COMPLETION_REPORT.md](docs/reports/PHASE_3_COMPLETION_REPORT.md) | Phase 3 readiness, RLS test results, and approval gates |
 | [PHASE_7_PRODUCTION_READINESS_REPORT.md](docs/reports/PHASE_7_PRODUCTION_READINESS_REPORT.md) | Final QA, security/financial audit, and go-live approval gates |
+| [PHASE_8_INTEGRATION_AND_DEMO_REPORT.md](docs/reports/PHASE_8_INTEGRATION_AND_DEMO_REPORT.md) | BYOK integration architecture, demo environment & functional matrix |
+| [DEMO_GUIDE.md](docs/DEMO_GUIDE.md) | Demo organization access, seeded records, and safe reset guide |
 
 ---
 
