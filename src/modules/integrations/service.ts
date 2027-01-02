@@ -289,6 +289,9 @@ export async function testResendIntegration(params: {
   let ok = false;
   let errorMsg: string | null = null;
   let domainVerified = false;
+  let sendOnly = false;
+  let apiKeyMode: "send_only" | "full_access" | undefined =
+    row.config.apiKeyMode;
 
   try {
     const res = await fetcher("https://api.resend.com/domains", {
@@ -297,6 +300,7 @@ export async function testResendIntegration(params: {
     });
     if (res.ok) {
       ok = true;
+      apiKeyMode = "full_access";
       const body = (await res.json().catch(() => null)) as {
         data?: Array<{ name?: string; status?: string }>;
       } | null;
@@ -309,22 +313,49 @@ export async function testResendIntegration(params: {
       }
     } else {
       const body = (await res.json().catch(() => null)) as {
+        name?: string;
         message?: string;
       } | null;
-      errorMsg = body?.message ?? `Resend API returned HTTP ${res.status}`;
+      const rawMsg = body?.message ?? `Resend API returned HTTP ${res.status}`;
+      const isRestrictedSendOnly =
+        body?.name === "restricted_api_key" ||
+        rawMsg.toLowerCase().includes("restricted to only send emails");
+
+      if (isRestrictedSendOnly) {
+        ok = true;
+        sendOnly = true;
+        apiKeyMode = "send_only";
+        domainVerified = row.config.domainVerified ?? false;
+      } else {
+        errorMsg = rawMsg.replace(apiKey, "[REDACTED]");
+      }
     }
   } catch (error) {
     errorMsg =
-      error instanceof Error ? error.message.replace(apiKey, "[REDACTED]") : "Network error";
+      error instanceof Error
+        ? error.message.replace(apiKey, "[REDACTED]")
+        : "Network error";
   }
+
+  const nextStatus: IntegrationStatus = !ok
+    ? "connection_failed"
+    : sendOnly
+      ? row.lastDeliveredAt
+        ? "connected"
+        : "configuration_required"
+      : "connected";
 
   await db
     .update(organizationIntegrations)
     .set({
-      status: ok ? "connected" : "connection_failed",
-      config: { ...row.config, domainVerified },
+      status: nextStatus,
+      config: {
+        ...row.config,
+        domainVerified,
+        ...(apiKeyMode ? { apiKeyMode } : {}),
+      },
       lastTestedAt: now,
-      lastTestStatus: ok ? "ok" : "failed",
+      lastTestStatus: ok ? (sendOnly ? "send_only_ok" : "ok") : "failed",
       lastTestError: errorMsg,
       updatedBy: params.actorUserId,
       updatedAt: now,
@@ -338,17 +369,20 @@ export async function testResendIntegration(params: {
     entityType: "integration",
     entityId: row.id,
     correlationId: params.correlationId,
-    metadata: { ok, domainVerified },
+    metadata: { ok, sendOnly, domainVerified },
   });
 
   return {
     ok,
     simulated: false,
+    sendOnly,
     domainVerified,
     message: ok
-      ? domainVerified
-        ? "API authentication succeeded and sender domain is verified."
-        : "API authentication succeeded, but sender domain is not yet verified in Resend."
+      ? sendOnly
+        ? "Send-only Resend API key detected. Resend restricts domain listing on send-only keys — click Send test email below to verify sending capability."
+        : domainVerified
+          ? "API authentication succeeded and sender domain is verified."
+          : "API authentication succeeded, but sender domain is not yet verified in Resend."
       : errorMsg ?? "Resend connection failed.",
   };
 }
@@ -868,7 +902,9 @@ export async function sendTestTelegramIntegration(params: {
           : res.status === 429
             ? "Telegram rate limit reached. Wait a moment and retry."
             : lower.includes("chat not found")
-              ? "Chat not found — verify the Chat ID and ensure the recipient has started the bot (/start)."
+              ? row.config.botUsername
+                ? `Chat not found — open @${row.config.botUsername} in Telegram, ensure the recipient has started the bot (/start), and verify your numeric Chat ID.`
+                : "Chat not found — verify the numeric Chat ID and ensure the recipient has started the bot (/start)."
               : lower.includes("bot was blocked")
                 ? "Bot was blocked by the recipient — unblock the bot in Telegram and retry."
                 : desc.replace(token, "[REDACTED]");
@@ -884,6 +920,7 @@ export async function sendTestTelegramIntegration(params: {
     .update(organizationIntegrations)
     .set({
       status: ok ? "connected" : "connection_failed",
+      config: ok ? { ...row.config, lastTestChatId: chatId } : row.config,
       lastTestedAt: now,
       lastTestStatus: ok ? "ok" : "failed",
       lastTestError: errorMsg,
@@ -910,4 +947,103 @@ export async function sendTestTelegramIntegration(params: {
       ? `Test message delivered to Telegram (Message ID: ${messageId}).`
       : errorMsg ?? "Failed to send test message via Telegram.",
   };
+}
+
+/**
+ * Reads recent Telegram bot updates (getUpdates) to help the admin discover
+ * their numeric Chat ID right after pressing Start on their bot.
+ */
+export async function detectLatestTelegramChatId(params: {
+  organizationId: string;
+  actorRole: OrganizationRole;
+  encryptionKeyOverride?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; chatId?: string; label?: string; message: string }> {
+  assertRolePermission(params.actorRole, { settings: ["update"] });
+
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(organizationIntegrations)
+    .where(
+      and(
+        eq(organizationIntegrations.organizationId, params.organizationId),
+        eq(organizationIntegrations.provider, "telegram"),
+      ),
+    )
+    .limit(1);
+
+  if (!row || !row.encryptedSecret) {
+    throw new NotFoundError("Save your Telegram bot token first.");
+  }
+  if (row.isDemoSimulated || row.status === "demo") {
+    return {
+      ok: false,
+      message: "Simulated Demo integration cannot query Telegram updates.",
+    };
+  }
+
+  const token = decryptCredentialSecret(
+    row.encryptedSecret,
+    params.encryptionKeyOverride,
+  );
+  const fetcher = params.fetchImpl ?? fetch;
+
+  try {
+    const res = await fetcher(`https://api.telegram.org/bot${token}/getUpdates?limit=10`, {
+      method: "GET",
+    });
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+      result?: Array<{
+        message?: {
+          chat?: { id?: number; username?: string; first_name?: string; title?: string };
+        };
+      }>;
+    } | null;
+
+    if (!res.ok || !body?.ok) {
+      const desc = body?.description ?? `HTTP ${res.status}`;
+      return {
+        ok: false,
+        message: desc.toLowerCase().includes("webhook")
+          ? "Webhook is active on this bot — enter your numeric Chat ID directly."
+          : desc.replace(token, "[REDACTED]"),
+      };
+    }
+
+    const updates = body.result ?? [];
+    for (let i = updates.length - 1; i >= 0; i--) {
+      const chat = updates[i]?.message?.chat;
+      if (chat?.id !== undefined) {
+        const label =
+          chat.title ??
+          ([chat.first_name, chat.username ? `@${chat.username}` : null]
+            .filter(Boolean)
+            .join(" ") || `Chat ${chat.id}`);
+        return {
+          ok: true,
+          chatId: String(chat.id),
+          label,
+          message: `Detected Chat ID ${chat.id} (${label}). Click Send test message to verify delivery.`,
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      message: row.config.botUsername
+        ? `No messages found yet. Open @${row.config.botUsername} in Telegram, press Start, then click Detect Chat ID again.`
+        : "No messages found yet. Open your bot in Telegram, press Start, then retry.",
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error
+          ? error.message.replace(token, "[REDACTED]")
+          : "Network error reaching Telegram.",
+    };
+  }
 }

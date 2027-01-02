@@ -31,12 +31,14 @@ export interface OrganizationIntegrationConfig {
   senderName?: string;
   replyToEmail?: string;
   domainVerified?: boolean;
+  apiKeyMode?: "send_only" | "full_access";
   // Telegram non-secret fields
   botUsername?: string;
   botId?: string;
   botFirstName?: string;
   webhookUrl?: string;
   webhookConfigured?: boolean;
+  lastTestChatId?: string;
   // General
   label?: string;
 }

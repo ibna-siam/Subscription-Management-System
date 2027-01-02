@@ -11,6 +11,7 @@ import {
 import { resolveCorrelationId } from "@/lib/correlation";
 import { requireTenantContext } from "@/modules/organizations/context";
 import {
+  detectLatestTelegramChatId,
   disconnectIntegration,
   sendTestEmailIntegration,
   sendTestTelegramIntegration,
@@ -170,6 +171,26 @@ export async function sendTestTelegramIntegrationAction(
       chatId,
     });
     revalidatePath("/settings/integrations");
+    return actionSuccess(res, ctx.correlationId);
+  } catch (error) {
+    return actionFailure(error, correlationId);
+  }
+}
+
+export async function detectTelegramChatIdAction(): Promise<
+  ActionResult<{ ok: boolean; chatId?: string; label?: string; message: string }>
+> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      permissions: { settings: ["update"] },
+    });
+    const res = await detectLatestTelegramChatId({
+      organizationId: ctx.organization.id,
+      actorRole: ctx.membership.role,
+    });
     return actionSuccess(res, ctx.correlationId);
   } catch (error) {
     return actionFailure(error, correlationId);

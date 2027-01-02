@@ -11,6 +11,7 @@ import type {
   OrganizationIntegrationConfig,
 } from "@/db/schema";
 import {
+  detectTelegramChatIdAction,
   disconnectIntegrationAction,
   sendTestEmailIntegrationAction,
   sendTestTelegramIntegrationAction,
@@ -85,7 +86,9 @@ export function IntegrationsClient({
     telegram.status === "not_connected" ? true : telegram.isEnabled,
   );
   const [testEmailTo, setTestEmailTo] = useState("");
-  const [testChatId, setTestChatId] = useState("");
+  const [testChatId, setTestChatId] = useState(
+    telegram.config.lastTestChatId ?? "",
+  );
 
   const [confirmDisconnect, setConfirmDisconnect] =
     useState<IntegrationProvider | null>(null);
@@ -225,6 +228,35 @@ export function IntegrationsClient({
     });
   }
 
+  function handleDetectChatId() {
+    setNotice(null);
+    startTransition(async () => {
+      const res = await detectTelegramChatIdAction();
+      if (!res.ok) {
+        setNotice({
+          tone: "error",
+          title: "Could not detect Chat ID",
+          message: res.error.message,
+        });
+        return;
+      }
+      if (res.data.ok && res.data.chatId) {
+        setTestChatId(res.data.chatId);
+        setNotice({
+          tone: "success",
+          title: "Chat ID detected",
+          message: res.data.message,
+        });
+      } else {
+        setNotice({
+          tone: "info",
+          title: "No chat found yet",
+          message: res.data.message,
+        });
+      }
+    });
+  }
+
   function handleSendTestTelegram() {
     if (!testChatId.trim()) {
       setNotice({
@@ -358,9 +390,21 @@ export function IntegrationsClient({
               <dd className="m-0 text-right font-mono tabular-nums">
                 {formatTimestamp(resend.lastDeliveredAt)}
               </dd>
+              <dt style={{ color: "var(--text-muted)" }}>Key scope</dt>
+              <dd className="m-0 text-right font-semibold">
+                {resend.config.apiKeyMode === "send_only"
+                  ? "Send-only"
+                  : resend.config.apiKeyMode === "full_access"
+                    ? "Full access"
+                    : "Unverified"}
+              </dd>
               <dt style={{ color: "var(--text-muted)" }}>Domain verified</dt>
               <dd className="m-0 text-right font-semibold">
-                {resend.config.domainVerified ? "Yes" : "Unverified"}
+                {resend.config.apiKeyMode === "send_only"
+                  ? "Not checked (send-only)"
+                  : resend.config.domainVerified
+                    ? "Yes"
+                    : "Unverified"}
               </dd>
             </dl>
 
@@ -645,24 +689,50 @@ export function IntegrationsClient({
                   ) : null}
                 </div>
                 {telegram.status !== "not_connected" ? (
-                  <div className="surface-card-soft flex flex-wrap items-center gap-2 p-3">
-                    <input
-                      type="text"
-                      value={testChatId}
-                      onChange={(e) => setTestChatId(e.target.value)}
-                      placeholder="Staff chat ID for test message"
-                      aria-label="Staff Telegram chat ID for test message"
-                      className="field-input flex-1 font-mono text-xs"
-                      style={{ minBlockSize: "2.125rem" }}
-                    />
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={handleSendTestTelegram}
-                      className="btn-secondary min-h-8 px-3 py-1 text-xs"
-                    >
-                      Send test message
-                    </button>
+                  <div className="surface-card-soft space-y-2 p-3">
+                    {telegram.config.botUsername ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          Press <strong>Start</strong> in Telegram before testing.
+                        </span>
+                        <a
+                          href={`https://t.me/${encodeURIComponent(telegram.config.botUsername)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold hover:underline"
+                          style={{ color: "var(--accent-blue)" }}
+                        >
+                          Open @{telegram.config.botUsername}
+                        </a>
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={testChatId}
+                        onChange={(e) => setTestChatId(e.target.value)}
+                        placeholder="Numeric staff Chat ID"
+                        aria-label="Staff Telegram chat ID for test message"
+                        className="field-input flex-1 font-mono text-xs"
+                        style={{ minBlockSize: "2.125rem" }}
+                      />
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={handleDetectChatId}
+                        className="btn-secondary min-h-8 px-3 py-1 text-xs"
+                      >
+                        Detect Chat ID
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={handleSendTestTelegram}
+                        className="btn-secondary min-h-8 px-3 py-1 text-xs"
+                      >
+                        Send test message
+                      </button>
+                    </div>
                   </div>
                 ) : null}
               </form>
