@@ -29,3 +29,6 @@ Thumbs.db
 /DEVELOPMENT_LOG.md
 /CURRENT_HANDOFF.md
 
+# Automated test suites (kept locally, excluded from Git)
+/tests/
+
