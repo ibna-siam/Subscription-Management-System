@@ -34,6 +34,14 @@ export const permissionStatement = {
   ],
   inventory: ["read", "create", "adjust", "archive"],
   procurement: ["read", "create", "receive", "pay", "cancel"],
+  finance: [
+    "read",
+    "manage_accounts",
+    "record_expense",
+    "transfer",
+    "void",
+    "export",
+  ],
 } as const;
 
 export type PermissionStatement = typeof permissionStatement;
@@ -71,6 +79,14 @@ export const ownerRole = ac.newRole({
   ],
   inventory: ["read", "create", "adjust", "archive"],
   procurement: ["read", "create", "receive", "pay", "cancel"],
+  finance: [
+    "read",
+    "manage_accounts",
+    "record_expense",
+    "transfer",
+    "void",
+    "export",
+  ],
 });
 
 export const adminRole = ac.newRole({
@@ -97,6 +113,14 @@ export const adminRole = ac.newRole({
   ],
   inventory: ["read", "create", "adjust", "archive"],
   procurement: ["read", "create", "receive", "pay", "cancel"],
+  finance: [
+    "read",
+    "manage_accounts",
+    "record_expense",
+    "transfer",
+    "void",
+    "export",
+  ],
 });
 
 export const managerRole = ac.newRole({
@@ -116,6 +140,7 @@ export const managerRole = ac.newRole({
   resources: ["read", "create", "update", "allocate", "archive"],
   inventory: ["read", "create", "adjust", "archive"],
   procurement: ["read", "create", "receive", "pay"],
+  finance: ["read", "manage_accounts", "record_expense", "transfer", "export"],
 });
 
 export const staffRole = ac.newRole({
@@ -135,6 +160,7 @@ export const staffRole = ac.newRole({
   resources: ["read", "allocate"],
   inventory: ["read", "adjust"],
   procurement: ["read", "receive"],
+  finance: ["read", "record_expense"],
 });
 
 export const viewerRole = ac.newRole({
@@ -154,6 +180,7 @@ export const viewerRole = ac.newRole({
   resources: ["read"],
   inventory: ["read"],
   procurement: ["read"],
+  finance: ["read"],
 });
 
 export const organizationRoles = {

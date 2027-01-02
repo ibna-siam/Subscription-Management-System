@@ -24,25 +24,29 @@ export default async function DigitalAccountDetailPage({
   });
   const { id } = await params;
 
+  const canAllocate = hasRolePermission(ctx.membership.role, { resources: ["allocate"] });
+
   let detail;
+  let allocatableSubs: Awaited<
+    ReturnType<typeof listAllocatableSubscriptionsForTenant>
+  > = [];
   try {
     detail = await getDigitalAccountDetailForTenant({
       organizationId: ctx.organization.id,
       actorRole: ctx.membership.role,
       accountId: id,
     });
+    if (canAllocate) {
+      allocatableSubs = await listAllocatableSubscriptionsForTenant({
+        organizationId: ctx.organization.id,
+        actorRole: ctx.membership.role,
+        productId: detail.account.productId,
+      });
+    }
   } catch (error) {
     if (error instanceof NotFoundError) notFound();
     throw error;
   }
-
-  const canAllocate = hasRolePermission(ctx.membership.role, { resources: ["allocate"] });
-  const allocatableSubs = canAllocate
-    ? await listAllocatableSubscriptionsForTenant({
-        organizationId: ctx.organization.id,
-        actorRole: ctx.membership.role,
-      })
-    : [];
 
   return (
     <AccountDetailClient

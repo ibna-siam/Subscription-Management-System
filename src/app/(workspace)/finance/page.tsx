@@ -1,0 +1,185 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { formatMoneyDisplay } from "@/modules/currency";
+import { getFinanceOverview } from "@/modules/finance/service";
+import { requireTenantContext } from "@/modules/organizations/context";
+import { hasRolePermission } from "@/modules/rbac/permissions";
+import { FinanceClient } from "./finance-client";
+
+export const metadata: Metadata = {
+  title: "Finance & Accounting",
+};
+
+export default async function FinancePage() {
+  const ctx = await requireTenantContext({
+    permissions: { finance: ["read"] },
+  });
+
+  let data;
+  try {
+    data = await getFinanceOverview({
+      organizationId: ctx.organization.id,
+      actorRole: ctx.membership.role,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "";
+    const causeMsg =
+      error instanceof Error &&
+      "cause" in error &&
+      error.cause instanceof Error
+        ? error.cause.message
+        : "";
+    const combined = `${msg} ${causeMsg}`;
+    if (
+      combined.includes("financial_accounts") ||
+      combined.includes("42P01") ||
+      combined.includes("does not exist")
+    ) {
+      return (
+        <div className="space-y-6">
+          <div>
+            <h1 className="m-0 text-2xl font-bold tracking-tight">
+              Finance &amp; Accounting Workspace
+            </h1>
+            <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+              Cash &amp; bank accounts, operating expenses, receivables, payables, and
+              profitability reporting.
+            </p>
+          </div>
+          <AlertBanner tone="warning" title="Database migration required before using Finance">
+            The Finance &amp; Accounting tables (<code>financial_accounts</code>,{" "}
+            <code>expense_categories</code>, <code>expenses</code>,{" "}
+            <code>account_transactions</code>) have not yet been applied to this
+            database. Apply migration{" "}
+            <code>drizzle/0005_slow_the_initiative.sql</code> with tenant RLS
+            policies to activate this workspace.
+          </AlertBanner>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/analytics" className="btn-secondary text-sm">
+              View Analytics &amp; Profit
+            </Link>
+            <Link href="/reports" className="btn-secondary text-sm">
+              View Financial Reports
+            </Link>
+            <Link href="/dashboard" className="btn-secondary text-sm">
+              Return to Dashboard
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    throw error;
+  }
+
+  const categoryMap = new Map(data.categories.map((c) => [c.id, c.name]));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="m-0 text-2xl font-bold tracking-tight">
+            Finance &amp; Accounting Workspace
+          </h1>
+          <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+            Currency-separated revenue, cash balances, operating expenses,
+            receivables, payables, and cash-flow reconciliation.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/sales" className="btn-secondary text-xs">Accounts receivable (Sales)</Link>
+          <Link href="/procurement/orders" className="btn-secondary text-xs">Accounts payable (POs)</Link>
+          <Link href="/analytics" className="btn-secondary text-xs">Analytics &amp; Profit</Link>
+        </div>
+      </div>
+
+      <AlertBanner tone="info" title="Accounting honesty notice">
+        Recognized revenue, cash collected, and operating expenses are derived
+        separately. Internal account transfers cancel out in consolidated cash
+        flow and are never counted as income or expense. Net Profit after COGS
+        is flagged as incomplete until inventory/digital resource COGS entries
+        are posted per sale.
+      </AlertBanner>
+
+      {/* Currency-Separated Financial Overview */}
+      <section className="space-y-3">
+        <h2 className="m-0 text-base font-bold">Financial Overview &amp; P&amp;L Summary</h2>
+        {data.byCurrency.length === 0 ? (
+          <div className="surface-card p-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+            No financial records posted yet.
+          </div>
+        ) : (
+          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Finance summary by currency">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Currency</th>
+                  <th scope="col">Sales after discounts</th>
+                  <th scope="col">Refunds</th>
+                  <th scope="col">Net revenue</th>
+                  <th scope="col">Collected cash</th>
+                  <th scope="col">Cash balances</th>
+                  <th scope="col">Op. expenses</th>
+                  <th scope="col">Net before COGS</th>
+                  <th scope="col">Receivables</th>
+                  <th scope="col">Payables</th>
+                  <th scope="col">Net transfers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.byCurrency.map((row) => (
+                  <tr key={row.currency}>
+                    <th scope="row" className="font-mono font-bold">{row.currency}</th>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.recognizedRevenueMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.refundsMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs font-semibold tabular-nums">{formatMoneyDisplay(row.netRevenueMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.cashCollectedMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">{formatMoneyDisplay(row.cashBalanceMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.operatingExpensesMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">
+                      {formatMoneyDisplay(row.netBeforeCogsMinor, row.currency)}
+                      <span className="ml-1 font-normal" style={{ color: "var(--text-muted)" }}>(COGS pending)</span>
+                    </td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.accountsReceivableMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.accountsPayableMinor, row.currency)}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.netInternalTransfersMinor, row.currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <FinanceClient
+        organizationId={ctx.organization.id}
+        baseCurrency={ctx.organization.baseCurrency}
+        accounts={data.accounts.map((a) => ({
+          id: a.id,
+          name: a.name,
+          accountType: a.accountType,
+          institutionName: a.institutionName,
+          currency: a.currency,
+          currentBalanceDisplay: formatMoneyDisplay(a.currentBalanceMinor, a.currency),
+          status: a.status,
+        }))}
+        categories={data.categories.map((c) => ({ id: c.id, name: c.name }))}
+        expenses={data.recentExpenses.map((e) => ({
+          id: e.id,
+          expenseNumber: e.expenseNumber,
+          description: e.description,
+          categoryName: categoryMap.get(e.categoryId) ?? "Other",
+          status: e.status,
+          currency: e.currency,
+          amountDisplay: formatMoneyDisplay(e.amountMinor, e.currency),
+          paidDisplay: formatMoneyDisplay(e.paidMinor, e.currency),
+          expenseDate: e.expenseDate.toISOString().slice(0, 10),
+        }))}
+        canManageAccounts={hasRolePermission(ctx.membership.role, { finance: ["manage_accounts"] })}
+        canRecordExpense={hasRolePermission(ctx.membership.role, { finance: ["record_expense"] })}
+        canTransfer={hasRolePermission(ctx.membership.role, { finance: ["transfer"] })}
+        canVoid={hasRolePermission(ctx.membership.role, { finance: ["void"] })}
+      />
+    </div>
+  );
+}

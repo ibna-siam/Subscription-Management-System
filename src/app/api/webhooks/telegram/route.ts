@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       if (linked) {
         await sendTelegramMessage({
           chatId,
-          text: `Connected successfully for ${linked.displayName}. You will now receive subscription reminders here.`,
+          text: `Chat reference linked for ${linked.displayName}. Automated customer notifications are disabled; your provider will contact you directly for renewals.`,
           correlationId,
         });
         return apiJsonSuccess({ linked: true, customerId: linked.id }, correlationId);

@@ -9,3 +9,4 @@ export * from "./notifications";
 export * from "./resources";
 export * from "./procurement";
 export * from "./integrations";
+export * from "./finance";

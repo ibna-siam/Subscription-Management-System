@@ -1,7 +1,9 @@
 import {
   Bell,
+  Boxes,
   CalendarClock,
   CreditCard,
+  Package,
   Plus,
   ReceiptText,
   RefreshCw,
@@ -16,7 +18,7 @@ import { RoleBadge } from "@/components/ui/role-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatMoneyDisplay, getCurrencyMetadata } from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
-import { getFoundationDashboardSummary } from "@/modules/organizations/service";
+import { isBaseCurrencyLocked } from "@/modules/organizations/service";
 import { hasRolePermission } from "@/modules/rbac/permissions";
 import { getOperationalDashboardData } from "@/modules/reports/service";
 
@@ -29,18 +31,94 @@ export default async function DashboardPage() {
     permissions: { organization: ["read"] },
   });
 
-  const [governance, ops] = await Promise.all([
-    getFoundationDashboardSummary(ctx),
-    getOperationalDashboardData({ organizationId: ctx.organization.id }),
-  ]);
+  const ops = await getOperationalDashboardData({
+    organizationId: ctx.organization.id,
+    includeRecentRenewals: false,
+  });
 
-  const currencyMeta = getCurrencyMetadata(governance.organization.baseCurrency);
-  const canCreateSale = hasRolePermission(governance.actorRole, {
+  const currencyMeta = getCurrencyMetadata(ctx.organization.baseCurrency);
+  const baseCurrencyLocked = isBaseCurrencyLocked(ctx.organization);
+  const canCreateSale = hasRolePermission(ctx.membership.role, {
     sales: ["create"],
   });
-  const canCreateCustomer = hasRolePermission(governance.actorRole, {
+  const canCreateCustomer = hasRolePermission(ctx.membership.role, {
     customers: ["create"],
   });
+  const canCreateProduct = hasRolePermission(ctx.membership.role, {
+    products: ["create"],
+  });
+  const canReadInventory = hasRolePermission(ctx.membership.role, {
+    inventory: ["read"],
+  });
+  const canReadPayments = hasRolePermission(ctx.membership.role, {
+    payments: ["read"],
+  });
+  const canReadResources = hasRolePermission(ctx.membership.role, {
+    resources: ["read"],
+  });
+  const canReadProcurement = hasRolePermission(ctx.membership.role, {
+    procurement: ["read"],
+  });
+
+  const actionTasks = [
+    ...(ops.expiringSoonCount + ops.pastDueCount > 0
+      ? [
+          {
+            label: `${ops.expiringSoonCount + ops.pastDueCount} subscription renewal(s) need attention`,
+            detail: `${ops.pastDueCount} past due · ${ops.expiringSoonCount} expiring in 7 days`,
+            href: "/renewals",
+            cta: "Open queue",
+            tone: "warn" as const,
+          },
+        ]
+      : []),
+    ...(ops.pendingBalancesByCurrency.length > 0
+      ? [
+          {
+            label: `Outstanding customer payments (${ops.pendingBalancesByCurrency.length} ${ops.pendingBalancesByCurrency.length === 1 ? "currency" : "currencies"})`,
+            detail: ops.pendingBalancesByCurrency
+              .map((b) => formatMoneyDisplay(b.totalMinor, b.currency))
+              .join(", "),
+            href: "/sales?status=due",
+            cta: "View dues",
+            tone: "warn" as const,
+          },
+        ]
+      : []),
+    ...(canReadInventory && ops.taskCounts.lowStockItems > 0
+      ? [
+          {
+            label: `${ops.taskCounts.lowStockItems} physical inventory item(s) low or out of stock`,
+            detail: "Review stock levels and record receipts",
+            href: "/inventory",
+            cta: "Manage stock",
+            tone: "warn" as const,
+          },
+        ]
+      : []),
+    ...(canReadResources && ops.taskCounts.fullDigitalAccounts > 0
+      ? [
+          {
+            label: `${ops.taskCounts.fullDigitalAccounts} digital account(s) at full seat capacity`,
+            detail: "Consider adding capacity before new allocations",
+            href: "/resources/accounts",
+            cta: "View accounts",
+            tone: "info" as const,
+          },
+        ]
+      : []),
+    ...(canReadProcurement && ops.taskCounts.unpaidPurchaseOrders > 0
+      ? [
+          {
+            label: `${ops.taskCounts.unpaidPurchaseOrders} supplier purchase order(s) with balance due`,
+            detail: "Record partial or full supplier payments",
+            href: "/procurement/orders",
+            cta: "Open orders",
+            tone: "info" as const,
+          },
+        ]
+      : []),
+  ];
 
   const totalTrackedSubs =
     ops.activeCount +
@@ -142,15 +220,15 @@ export default async function DashboardPage() {
             className="m-0 mt-1 text-sm"
             style={{ color: "var(--text-secondary)" }}
           >
-            {governance.organization.name}, Base currency{" "}
+            {ctx.organization.name}, Base currency{" "}
             <span className="font-mono font-semibold">{currencyMeta.code}</span>{" "}
-            ({governance.baseCurrencyLocked ? "locked" : "editable pre-ledger"}),{" "}
-            <span className="tabular-nums">{governance.organization.timezone}</span>
+            ({baseCurrencyLocked ? "locked" : "editable pre-ledger"}),{" "}
+            <span className="tabular-nums">{ctx.organization.timezone}</span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <RoleBadge role={governance.actorRole} />
+          <RoleBadge role={ctx.membership.role} />
           {canCreateCustomer ? (
             <Link href="/customers" className="btn-secondary text-sm">
               <UserPlus className="h-4 w-4" aria-hidden="true" />
@@ -166,13 +244,47 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      {/* 4 Icon-Tinted KPI Cards (Real Data Only) */}
+      {/* Unified Quick Actions Bar */}
+      <nav aria-label="Quick business actions" className="flex flex-wrap items-center gap-2">
+        {canCreateProduct ? (
+          <Link href="/products" className="btn-secondary px-3 py-1.5 text-xs">
+            <Package className="h-3.5 w-3.5" aria-hidden="true" />
+            Add product
+          </Link>
+        ) : null}
+        {canReadPayments ? (
+          <Link href="/payments" className="btn-secondary px-3 py-1.5 text-xs">
+            <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+            Payments &amp; collections
+          </Link>
+        ) : null}
+        <Link href="/renewals" className="btn-secondary px-3 py-1.5 text-xs">
+          <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+          Process renewals
+        </Link>
+        {canReadInventory ? (
+          <Link href="/inventory" className="btn-secondary px-3 py-1.5 text-xs">
+            <Boxes className="h-3.5 w-3.5" aria-hidden="true" />
+            Manage inventory
+          </Link>
+        ) : null}
+        <Link href="/sales?status=due" className="btn-secondary px-3 py-1.5 text-xs">
+          <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+          View outstanding dues
+        </Link>
+      </nav>
+
+      {/* 4 Clickable Icon-Tinted KPI Cards (Real Data Only) */}
       <section aria-labelledby="kpi-heading">
         <h2 id="kpi-heading" className="visually-hidden">
           Operational summary metrics
         </h2>
         <dl className="m-0 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="surface-card p-5">
+          <Link
+            href="/subscriptions?status=active"
+            className="surface-card block p-5 no-underline transition-colors hover:border-[var(--border-strong)]"
+            style={{ color: "inherit" }}
+          >
             <div className="flex items-start justify-between gap-3">
               <dt
                 className="text-xs font-semibold"
@@ -199,9 +311,13 @@ export default async function DashboardPage() {
             >
               {ops.expiredCount} expired · {ops.pendingPaymentCount} awaiting payment
             </dd>
-          </div>
+          </Link>
 
-          <div className="surface-card p-5">
+          <Link
+            href="/subscriptions?status=expiring_soon"
+            className="surface-card block p-5 no-underline transition-colors hover:border-[var(--border-strong)]"
+            style={{ color: "inherit" }}
+          >
             <div className="flex items-start justify-between gap-3">
               <dt
                 className="text-xs font-semibold"
@@ -236,9 +352,13 @@ export default async function DashboardPage() {
             >
               {ops.pastDueCount} currently past due
             </dd>
-          </div>
+          </Link>
 
-          <div className="surface-card p-5">
+          <Link
+            href="/sales?status=due"
+            className="surface-card block p-5 no-underline transition-colors hover:border-[var(--border-strong)]"
+            style={{ color: "inherit" }}
+          >
             <div className="flex items-start justify-between gap-3">
               <dt
                 className="text-xs font-semibold"
@@ -277,9 +397,13 @@ export default async function DashboardPage() {
                 ? "No unpaid balances due"
                 : "Currencies separated strictly"}
             </dd>
-          </div>
+          </Link>
 
-          <div className="surface-card p-5">
+          <Link
+            href="/customers"
+            className="surface-card block p-5 no-underline transition-colors hover:border-[var(--border-strong)]"
+            style={{ color: "inherit" }}
+          >
             <div className="flex items-start justify-between gap-3">
               <dt
                 className="text-xs font-semibold"
@@ -304,13 +428,60 @@ export default async function DashboardPage() {
               className="m-0 mt-1.5 inline-flex items-center gap-1.5 text-xs tabular-nums"
               style={{ color: "var(--text-secondary)" }}
             >
-              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-              {ops.deliveryStats.delivered + ops.deliveryStats.sent} sent,{" "}
-              {ops.deliveryStats.queued} queued, {ops.deliveryStats.failed} failed
+              <Bell className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {`Admin alerts: ${ops.deliveryStats.delivered + ops.deliveryStats.sent} sent, ${ops.deliveryStats.queued} queued, ${ops.deliveryStats.failed} failed`}
             </dd>
-          </div>
+          </Link>
         </dl>
       </section>
+
+      {/* Business Task Center (Today's Priorities) */}
+      {actionTasks.length > 0 ? (
+        <section
+          aria-labelledby="task-center-heading"
+          className="surface-card p-5"
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2
+                id="task-center-heading"
+                className="m-0 text-base font-bold tracking-tight"
+              >
+                Today&apos;s priorities ({actionTasks.length})
+              </h2>
+              <p
+                className="m-0 mt-0.5 text-xs"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Internal operational tasks only — customers are never contacted automatically
+              </p>
+            </div>
+          </div>
+          <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2" role="list">
+            {actionTasks.map((task) => (
+              <li
+                key={task.href + task.label}
+                className="surface-card-soft flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="m-0 text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {task.label}
+                  </p>
+                  <p className="m-0 mt-0.5 text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
+                    {task.detail}
+                  </p>
+                </div>
+                <Link
+                  href={task.href}
+                  className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+                >
+                  {task.cta}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {/* Main Two-Column Operations Grid */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -365,8 +536,9 @@ export default async function DashboardPage() {
                   className="m-0 mt-0.5 text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  Subscriptions entering the 7-day expiry window or past due will
-                  appear here automatically.
+                  {ops.expiredCount > 0
+                    ? `No active subscriptions expiring in 7 days. ${ops.expiredCount} expired subscription(s) can still be renewed in the Renewal Queue.`
+                    : "Subscriptions entering the 7-day expiry window or past due will appear here automatically."}
                 </p>
               </div>
             </div>
@@ -520,10 +692,10 @@ export default async function DashboardPage() {
       </div>
 
       {/* Bottom Row: Lifecycle Overview Strip + Recent Payments */}
-      <div className="grid gap-5 lg:grid-cols-12">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-12">
         <section
           aria-labelledby="lifecycle-heading"
-          className="surface-card p-5 lg:col-span-7"
+          className="surface-card min-w-0 p-5 lg:col-span-7"
         >
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
@@ -542,7 +714,7 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {lifecycleSteps.map((step) => {
               const Icon = step.icon;
               return (
@@ -577,7 +749,7 @@ export default async function DashboardPage() {
 
         <section
           aria-labelledby="recent-payments-heading"
-          className="surface-card flex flex-col p-5 lg:col-span-5"
+          className="surface-card flex min-w-0 flex-col p-5 lg:col-span-5"
         >
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
@@ -642,7 +814,13 @@ export default async function DashboardPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="m-0 truncate text-xs font-semibold">
-                        {row.customerName}
+                        <Link
+                          href={`/sales/${row.payment.saleId}`}
+                          className="no-underline hover:underline"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {row.customerName}
+                        </Link>
                       </p>
                       <p
                         className="m-0 truncate text-[11px]"

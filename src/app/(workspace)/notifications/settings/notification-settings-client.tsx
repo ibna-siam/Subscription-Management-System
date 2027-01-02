@@ -12,6 +12,8 @@ export interface NotificationSettingRow {
   offsetDays: number | null;
   emailEnabled: boolean;
   telegramEnabled: boolean;
+  staffAlertEmail: string;
+  staffTelegramChatId: string;
 }
 
 export function NotificationSettingsClient({
@@ -51,6 +53,8 @@ export function NotificationSettingsClient({
         offsetDays: row.offsetDays,
         emailEnabled: row.emailEnabled,
         telegramEnabled: row.telegramEnabled,
+        staffAlertEmail: row.staffAlertEmail,
+        staffTelegramChatId: row.staffTelegramChatId,
       });
       if (!res.ok) {
         setFeedback({
@@ -67,6 +71,12 @@ export function NotificationSettingsClient({
 
   return (
     <div className="space-y-4">
+      <AlertBanner tone="info" title="Admin-only notifications">
+        Automated notifications are sent exclusively to the staff email address
+        and Telegram chat ID configured below. Customer email addresses and
+        Telegram IDs are never used for automated delivery.
+      </AlertBanner>
+
       {feedback ? (
         <AlertBanner tone={feedback.tone} title={feedback.title}>
           {feedback.detail}
@@ -80,7 +90,9 @@ export function NotificationSettingsClient({
               <th scope="col">Event</th>
               <th scope="col">Enabled</th>
               <th scope="col">Email</th>
+              <th scope="col">Admin alert email</th>
               <th scope="col">Telegram</th>
+              <th scope="col">Admin Telegram chat ID</th>
               {canEdit ? <th scope="col">Action</th> : null}
             </tr>
           </thead>
@@ -117,6 +129,19 @@ export function NotificationSettingsClient({
                 </td>
                 <td>
                   <input
+                    type="email"
+                    aria-label={`Admin alert email for ${row.label}`}
+                    disabled={!canEdit || isPending}
+                    placeholder="admin@company.com"
+                    value={row.staffAlertEmail}
+                    onChange={(e) =>
+                      updateRow(row.eventType, { staffAlertEmail: e.target.value })
+                    }
+                    className="field-input min-w-44 text-xs"
+                  />
+                </td>
+                <td>
+                  <input
                     type="checkbox"
                     aria-label={`Enable Telegram for ${row.label}`}
                     disabled={!canEdit || isPending}
@@ -126,6 +151,21 @@ export function NotificationSettingsClient({
                         telegramEnabled: e.target.checked,
                       })
                     }
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    aria-label={`Admin Telegram chat ID for ${row.label}`}
+                    disabled={!canEdit || isPending}
+                    placeholder="-100123456789"
+                    value={row.staffTelegramChatId}
+                    onChange={(e) =>
+                      updateRow(row.eventType, {
+                        staffTelegramChatId: e.target.value,
+                      })
+                    }
+                    className="field-input min-w-36 font-mono text-xs"
                   />
                 </td>
                 {canEdit ? (

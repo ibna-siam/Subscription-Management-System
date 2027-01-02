@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { isDevPreviewEnabled } from "@/lib/env";
 import {
   PREVIEW_CURRENCY_SUMMARY,
   PREVIEW_KPIS,
@@ -18,8 +19,8 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default function DevDesignPreviewPage() {
-  // Hard safety gate: NEVER accessible in production builds/runtime
-  if (process.env.NODE_ENV === "production") {
+  // Hard safety gate: NEVER accessible in production or when DEV_PREVIEW_MODE is disabled
+  if (!isDevPreviewEnabled()) {
     notFound();
   }
 

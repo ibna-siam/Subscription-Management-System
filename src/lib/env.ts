@@ -55,6 +55,7 @@ export const serverEnvSchema = z
       (val) => !val || val.length >= 16,
       "CRON_SECRET must be at least 16 characters when configured",
     ),
+    RESOURCE_ENCRYPTION_KEY: optionalNonEmpty,
     DEV_PREVIEW_MODE: optionalNonEmpty,
   })
   .superRefine((env, ctx) => {
@@ -111,10 +112,6 @@ export function getServerEnv(): ServerEnv {
   }
   cachedEnv = parseServerEnv(process.env);
   return cachedEnv;
-}
-
-export function resetServerEnvCache(): void {
-  cachedEnv = null;
 }
 
 export function isEmailDeliveryConfigured(

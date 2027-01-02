@@ -21,3 +21,11 @@ next-env.d.ts
 .DS_Store
 Thumbs.db
 .vscode
+
+# Internal project documentation (kept locally, excluded from Git)
+/docs/
+/PRD.md
+/PROJECT_CONTEXT.md
+/DEVELOPMENT_LOG.md
+/CURRENT_HANDOFF.md
+

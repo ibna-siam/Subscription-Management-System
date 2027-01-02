@@ -15,12 +15,17 @@ export const metadata: Metadata = {
   title: "New Sale",
 };
 
-export default async function NewSalePage() {
+export default async function NewSalePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ customerId?: string; productId?: string }>;
+}) {
   const ctx = await requireTenantContext();
   if (!hasRolePermission(ctx.membership.role, { sales: ["create"] })) {
     redirect("/access-denied?reason=role");
   }
 
+  const sp = await searchParams;
   const [customerPage, plans] = await Promise.all([
     listCustomersForTenant({
       organizationId: ctx.organization.id,
@@ -36,6 +41,12 @@ export default async function NewSalePage() {
   ]);
 
   const currencies = listSupportedCurrencies({ includeExtended: true });
+  const canCreateCustomer = hasRolePermission(ctx.membership.role, {
+    customers: ["create"],
+  });
+  const canRecordPayment = hasRolePermission(ctx.membership.role, {
+    payments: ["record"],
+  });
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -45,22 +56,33 @@ export default async function NewSalePage() {
         </Link>
         <h1 className="m-0 mt-1 text-2xl font-semibold">Create sale</h1>
         <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-          Posting your first sale locks the organization base currency (
-          {ctx.organization.baseCurrency}) permanently.
+          Select or add a customer, choose a product and plan, and optionally
+          record payment right away.
         </p>
       </div>
 
       <NewSaleForm
         organizationId={ctx.organization.id}
         baseCurrency={ctx.organization.baseCurrency}
+        initialCustomerId={sp.customerId}
+        initialProductId={sp.productId}
+        canCreateCustomer={canCreateCustomer}
+        canRecordPayment={canRecordPayment}
         customers={customerPage.items.map((c) => ({
           id: c.id,
           label: `${c.displayName} (${c.customerCode})`,
         }))}
         plans={plans.map((p) => ({
           id: p.plan.id,
-          label: `${p.productName} — ${p.plan.name}`,
+          productId: p.plan.productId,
+          productName: p.productName,
+          planName: p.plan.name,
+          intervalLabel:
+            p.plan.intervalCount === 1
+              ? p.plan.billingInterval
+              : `${p.plan.intervalCount} ${p.plan.billingInterval}s`,
           currency: p.plan.currency,
+          priceMinor: p.plan.priceMinor.toString(),
           priceMajor: formatMinorUnitsToMajorString(
             p.plan.priceMinor,
             p.plan.currency,

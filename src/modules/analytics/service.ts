@@ -15,8 +15,11 @@ import { assertRolePermission } from "@/modules/rbac/permissions";
 
 export interface CurrencyFinancialSummary {
   currency: string;
-  grossSalesMinor: bigint;
+  /** Pre-discount gross sales (sum of sale subtotal_minor, excluding draft/voided). */
+  grossSalesBeforeDiscountsMinor: bigint;
   discountsMinor: bigint;
+  /** Sales after discounts (sum of sale total_minor, excluding draft/voided). */
+  grossSalesMinor: bigint;
   cashCollectedMinor: bigint;
   refundsMinor: bigint;
   netCollectedMinor: bigint;
@@ -54,27 +57,51 @@ export async function getBusinessAnalyticsForTenant(params: {
     orgInventory,
   ] = await Promise.all([
     executor
-      .select()
+      .select({
+        status: sales.status,
+        currency: sales.currency,
+        subtotalMinor: sales.subtotalMinor,
+        discountMinor: sales.discountMinor,
+        totalMinor: sales.totalMinor,
+        paidMinor: sales.paidMinor,
+      })
       .from(sales)
       .where(eq(sales.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        currency: payments.currency,
+        paymentMethod: payments.paymentMethod,
+        amountMinor: payments.amountMinor,
+      })
       .from(payments)
       .where(eq(payments.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        status: refunds.status,
+        currency: refunds.currency,
+        amountMinor: refunds.amountMinor,
+      })
       .from(refunds)
       .where(eq(refunds.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        status: purchaseOrders.status,
+        currency: purchaseOrders.currency,
+        totalMinor: purchaseOrders.totalMinor,
+        paidMinor: purchaseOrders.paidMinor,
+      })
       .from(purchaseOrders)
       .where(eq(purchaseOrders.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        status: subscriptions.status,
+      })
       .from(subscriptions)
       .where(eq(subscriptions.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        status: renewalEvents.status,
+      })
       .from(renewalEvents)
       .where(eq(renewalEvents.organizationId, params.organizationId)),
     executor
@@ -95,6 +122,7 @@ export async function getBusinessAnalyticsForTenant(params: {
   ]);
 
   const currencies = new Set<string>();
+  const grossBeforeDiscounts = new Map<string, bigint>();
   const grossSales = new Map<string, bigint>();
   const discounts = new Map<string, bigint>();
   const cashCollected = new Map<string, bigint>();
@@ -107,9 +135,10 @@ export async function getBusinessAnalyticsForTenant(params: {
   const paymentMethodTotals = new Map<string, bigint>();
 
   for (const s of orgSales) {
-    if (s.status === "voided") continue;
+    if (s.status === "draft" || s.status === "voided") continue;
     currencies.add(s.currency);
-    addToMap(grossSales, s.currency, s.subtotalMinor);
+    addToMap(grossBeforeDiscounts, s.currency, s.subtotalMinor);
+    addToMap(grossSales, s.currency, s.totalMinor);
     addToMap(discounts, s.currency, s.discountMinor);
     const due = s.totalMinor - s.paidMinor;
     if (due > 0n) addToMap(receivables, s.currency, due);
@@ -153,8 +182,9 @@ export async function getBusinessAnalyticsForTenant(params: {
 
       return {
         currency,
-        grossSalesMinor: grossSales.get(currency) ?? 0n,
+        grossSalesBeforeDiscountsMinor: grossBeforeDiscounts.get(currency) ?? 0n,
         discountsMinor: discounts.get(currency) ?? 0n,
+        grossSalesMinor: grossSales.get(currency) ?? 0n,
         cashCollectedMinor: collected,
         refundsMinor: refunded,
         netCollectedMinor: netCollected,

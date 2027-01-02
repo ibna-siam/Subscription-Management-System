@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { type DbExecutor, getDb, withTransaction } from "@/db/client";
 import {
@@ -6,6 +7,8 @@ import {
   plans,
   products,
   renewalEvents,
+  saleItems,
+  sales,
   subscriptionPeriods,
   subscriptions,
   type OrganizationRole,
@@ -17,7 +20,12 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { recordActivity } from "@/modules/activity-logs/service";
-import { formatMoneyDisplay } from "@/modules/currency";
+import {
+  convertMinorUnitsWithQuote,
+  formatMoneyDisplay,
+  getCurrencyMetadata,
+} from "@/modules/currency";
+import { findLatestEffectiveRate } from "@/modules/exchange-rates/repository";
 import { enqueueDomainEventNotifications } from "@/modules/notifications/enqueue";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 import { assertValidSubscriptionTransition } from "./lifecycle";
@@ -372,6 +380,64 @@ export async function initiateManualRenewal(params: {
       const targetPeriodNumber = sub.currentPeriodNumber + 1;
       const dueAt = sub.currentPeriodEnd ?? new Date();
 
+      // Check for an existing renewal event for this target period.
+      // Lapsed or canceled events (e.g., after a subscription expired) can be
+      // reactivated safely without violating UNIQUE (subscription_id, target_period_number).
+      const [existingEvent] = await tx
+        .select()
+        .from(renewalEvents)
+        .where(
+          and(
+            eq(renewalEvents.organizationId, params.organizationId),
+            eq(renewalEvents.subscriptionId, sub.id),
+            eq(renewalEvents.targetPeriodNumber, targetPeriodNumber),
+          ),
+        )
+        .limit(1);
+
+      if (existingEvent) {
+        if (
+          existingEvent.status === "lapsed" ||
+          existingEvent.status === "canceled"
+        ) {
+          const [reopened] = await tx
+            .update(renewalEvents)
+            .set({
+              triggerSource: "manual",
+              status: "awaiting_payment",
+              expectedAmountMinor: sub.priceMinor,
+              currency: sub.currency,
+              dueAt,
+              upstreamActionRequired: sub.upstreamActionRequired,
+              followUpNote: params.followUpNote ?? existingEvent.followUpNote,
+            })
+            .where(eq(renewalEvents.id, existingEvent.id))
+            .returning();
+
+          await recordActivity(
+            {
+              organizationId: params.organizationId,
+              actorUserId: params.actorUserId,
+              action: "renewal.reopened",
+              entityType: "renewal_event",
+              entityId: reopened!.id,
+              correlationId: params.correlationId,
+              metadata: {
+                subscriptionId: sub.id,
+                targetPeriodNumber,
+                previousStatus: existingEvent.status,
+              },
+            },
+            tx,
+          );
+          return reopened!;
+        }
+
+        throw new ConflictError(
+          "A renewal event already exists for the next billing period of this subscription.",
+        );
+      }
+
       const [created] = await tx
         .insert(renewalEvents)
         .values({
@@ -423,6 +489,286 @@ export async function initiateManualRenewal(params: {
     }
     throw error;
   }
+}
+
+/**
+ * Unified, idempotent renewal sale creation for early, on-time, past-due, and expired subscriptions.
+ * - Reuses any existing open/partially-paid renewal sale linked to the next period.
+ * - Reopens `lapsed` or `canceled` renewal events instead of crashing with 23505.
+ * - Creates a `saleType: "renewal"` sale with `createSubscription: false` so no duplicate subscription is created.
+ * - Preserves historical snapshots, FX rate snapshots, BigInt minor units, and tenant isolation.
+ */
+export async function createRenewalSaleForSubscription(params: {
+  organizationId: string;
+  actorUserId: string;
+  actorRole: OrganizationRole;
+  correlationId: string;
+  subscriptionId: string;
+  replacementPlanId?: string;
+  followUpNote?: string;
+}) {
+  assertRolePermission(params.actorRole, {
+    renewals: ["initiate"],
+    sales: ["create"],
+  });
+
+  return withTransaction(async (tx) => {
+    const [org] = await tx
+      .select()
+      .from(organization)
+      .where(eq(organization.id, params.organizationId))
+      .limit(1);
+    if (!org) throw new NotFoundError("Organization not found.");
+
+    const [sub] = await tx
+      .select()
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.organizationId, params.organizationId),
+          eq(subscriptions.id, params.subscriptionId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+
+    if (!sub) throw new NotFoundError("Subscription not found.");
+
+    if (!["active", "past_due", "expired"].includes(sub.status)) {
+      throw new ConflictError(
+        `Cannot renew subscription in status '${sub.status}'. Only active, past due, or expired subscriptions can be renewed.`,
+      );
+    }
+
+    // Resolve renewal plan: explicit active replacement plan, or current subscription plan snapshot
+    const targetPlanId = params.replacementPlanId ?? sub.planId;
+    const [planRow] = await tx
+      .select({
+        plan: plans,
+        productName: products.name,
+        productIsActive: products.isActive,
+      })
+      .from(plans)
+      .innerJoin(products, eq(plans.productId, products.id))
+      .where(
+        and(
+          eq(plans.organizationId, params.organizationId),
+          eq(plans.id, targetPlanId),
+        ),
+      )
+      .limit(1);
+
+    if (!planRow) {
+      throw new NotFoundError("Selected renewal plan was not found in this organization.");
+    }
+    if (params.replacementPlanId && (!planRow.plan.isActive || !planRow.productIsActive)) {
+      throw new ValidationError("Select an active product and plan for renewal.");
+    }
+
+    const useReplacement = Boolean(params.replacementPlanId && params.replacementPlanId !== sub.planId);
+    const effectivePriceMinor = useReplacement ? planRow.plan.priceMinor : sub.priceMinor;
+    const effectiveCurrency = useReplacement ? planRow.plan.currency : sub.currency;
+    const effectiveProductId = useReplacement ? planRow.plan.productId : sub.productId;
+    const effectiveInterval = useReplacement ? planRow.plan.billingInterval : sub.billingInterval;
+    const effectiveIntervalCount = useReplacement ? planRow.plan.intervalCount : sub.intervalCount;
+    const row = {
+      sub,
+      productName: planRow.productName,
+      planName: planRow.plan.name,
+    };
+
+    const targetPeriodNumber = sub.currentPeriodNumber + 1;
+    const dueAt = sub.currentPeriodEnd ?? new Date();
+
+    const [existingEvent] = await tx
+      .select()
+      .from(renewalEvents)
+      .where(
+        and(
+          eq(renewalEvents.organizationId, params.organizationId),
+          eq(renewalEvents.subscriptionId, sub.id),
+          eq(renewalEvents.targetPeriodNumber, targetPeriodNumber),
+        ),
+      )
+      .limit(1);
+
+    // If an open/partially-paid renewal sale is already linked, reuse it idempotently
+    if (existingEvent?.renewalSaleId) {
+      const [existingSale] = await tx
+        .select()
+        .from(sales)
+        .where(
+          and(
+            eq(sales.organizationId, params.organizationId),
+            eq(sales.id, existingEvent.renewalSaleId),
+          ),
+        )
+        .limit(1);
+      if (existingSale && existingSale.status !== "voided") {
+        return {
+          sale: existingSale,
+          renewalEvent: existingEvent,
+          reusedExistingSale: true,
+        };
+      }
+    }
+
+    if (
+      existingEvent &&
+      existingEvent.status !== "lapsed" &&
+      existingEvent.status !== "canceled" &&
+      existingEvent.status !== "awaiting_payment" &&
+      existingEvent.status !== "pending_confirmation"
+    ) {
+      throw new ConflictError(
+        `Renewal event for period #${targetPeriodNumber} is already '${existingEvent.status}'.`,
+      );
+    }
+
+    const now = new Date();
+    const saleCurrency = getCurrencyMetadata(effectiveCurrency).code;
+    const baseCurrency = getCurrencyMetadata(org.baseCurrency).code;
+
+    let exchangeRateToBase = "1.00000000";
+    if (saleCurrency !== baseCurrency) {
+      const latest = await findLatestEffectiveRate(
+        {
+          organizationId: params.organizationId,
+          baseCurrency: saleCurrency,
+          quoteCurrency: baseCurrency,
+          asOf: now,
+        },
+        tx,
+      );
+      if (!latest) {
+        throw new ValidationError(
+          `No exchange rate found for 1 ${saleCurrency} -> ${baseCurrency}. Add an exchange rate before creating a renewal sale.`,
+        );
+      }
+      exchangeRateToBase = latest.rate;
+    }
+
+    const totalBaseMinor =
+      saleCurrency === baseCurrency
+        ? effectivePriceMinor
+        : convertMinorUnitsWithQuote({
+            amountMinor: effectivePriceMinor,
+            fromCurrency: saleCurrency,
+            toCurrency: baseCurrency,
+            quote: {
+              baseCurrency: saleCurrency,
+              quoteCurrency: baseCurrency,
+              rate: exchangeRateToBase,
+            },
+          });
+
+    const saleNumber = `REN-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+    const [createdSale] = await tx
+      .insert(sales)
+      .values({
+        organizationId: params.organizationId,
+        customerId: sub.customerId,
+        saleNumber,
+        saleType: "renewal",
+        status: "open",
+        currency: saleCurrency,
+        baseCurrencySnapshot: baseCurrency,
+        exchangeRateToBase,
+        subtotalMinor: effectivePriceMinor,
+        discountMinor: 0n,
+        taxMinor: 0n,
+        totalMinor: effectivePriceMinor,
+        totalBaseMinor,
+        paidMinor: 0n,
+        refundedMinor: 0n,
+        notes: `Renewal for ${row.productName} (${row.planName}) — Period #${targetPeriodNumber}`,
+        createdBy: params.actorUserId,
+        postedAt: now,
+      })
+      .returning();
+
+    await tx.insert(saleItems).values({
+      organizationId: params.organizationId,
+      saleId: createdSale!.id,
+      productId: effectiveProductId,
+      planId: targetPlanId,
+      productNameSnapshot: row.productName,
+      planNameSnapshot: row.planName,
+      billingIntervalSnapshot: effectiveInterval,
+      intervalCountSnapshot: effectiveIntervalCount,
+      quantity: 1,
+      currency: saleCurrency,
+      unitPriceMinor: effectivePriceMinor,
+      discountMinor: 0n,
+      lineTotalMinor: effectivePriceMinor,
+      exchangeRateToBase,
+      lineTotalBaseMinor: totalBaseMinor,
+      createSubscription: false,
+    });
+
+    let eventRow;
+    if (existingEvent) {
+      const [updated] = await tx
+        .update(renewalEvents)
+        .set({
+          triggerSource: "manual",
+          status: "awaiting_payment",
+          renewalSaleId: createdSale!.id,
+          expectedAmountMinor: effectivePriceMinor,
+          currency: saleCurrency,
+          dueAt,
+          upstreamActionRequired: sub.upstreamActionRequired,
+          followUpNote: params.followUpNote ?? existingEvent.followUpNote,
+        })
+        .where(eq(renewalEvents.id, existingEvent.id))
+        .returning();
+      eventRow = updated!;
+    } else {
+      const [inserted] = await tx
+        .insert(renewalEvents)
+        .values({
+          organizationId: params.organizationId,
+          subscriptionId: sub.id,
+          targetPeriodNumber,
+          triggerSource: "manual",
+          status: "awaiting_payment",
+          renewalSaleId: createdSale!.id,
+          expectedAmountMinor: effectivePriceMinor,
+          currency: saleCurrency,
+          dueAt,
+          upstreamActionRequired: sub.upstreamActionRequired,
+          followUpNote: params.followUpNote ?? null,
+        })
+        .returning();
+      eventRow = inserted!;
+    }
+
+    await recordActivity(
+      {
+        organizationId: params.organizationId,
+        actorUserId: params.actorUserId,
+        action: "renewal.sale_created",
+        entityType: "renewal_event",
+        entityId: eventRow.id,
+        correlationId: params.correlationId,
+        metadata: {
+          subscriptionId: sub.id,
+          saleId: createdSale!.id,
+          saleNumber: createdSale!.saleNumber,
+          targetPeriodNumber,
+          previousSubStatus: sub.status,
+        },
+      },
+      tx,
+    );
+
+    return {
+      sale: createdSale!,
+      renewalEvent: eventRow,
+      reusedExistingSale: false,
+    };
+  });
 }
 
 export async function listRenewalQueueForTenant(params: {
@@ -495,6 +841,11 @@ export async function runExpiryMonitorJob(params?: {
     };
 
     for (const org of orgs) {
+      let orgMovedToPastDue = 0;
+      let orgMovedToExpired = 0;
+      let orgRenewalEventsCreated = 0;
+      let orgNotificationsEnqueued = 0;
+
       const candidates = await tx
         .select({
           sub: subscriptions,
@@ -532,7 +883,7 @@ export async function runExpiryMonitorJob(params?: {
 
         // 1. Handle period end reached
         if (now.getTime() >= sub.currentPeriodEnd.getTime()) {
-          if (sub.cancelAtPeriodEnd && sub.status === "active") {
+          if (sub.cancelAtPeriodEnd && (sub.status === "active" || sub.status === "past_due")) {
             await tx
               .update(subscriptions)
               .set({ status: "canceled", canceledAt: now, updatedAt: now })
@@ -548,20 +899,22 @@ export async function runExpiryMonitorJob(params?: {
               .set({ status: "past_due", updatedAt: now })
               .where(eq(subscriptions.id, sub.id));
             summary.movedToPastDue += 1;
+            orgMovedToPastDue += 1;
 
-            summary.notificationsEnqueued +=
-              await enqueueDomainEventNotifications(
-                {
-                  organizationId: org.id,
-                  organizationName: org.name,
-                  customerId: sub.customerId,
-                  subscriptionId: sub.id,
-                  eventType: "payment_due",
-                  bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:past_due`,
-                  variables: baseVars,
-                },
-                tx,
-              );
+            const n = await enqueueDomainEventNotifications(
+              {
+                organizationId: org.id,
+                organizationName: org.name,
+                customerId: sub.customerId,
+                subscriptionId: sub.id,
+                eventType: "payment_due",
+                bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:past_due`,
+                variables: baseVars,
+              },
+              tx,
+            );
+            summary.notificationsEnqueued += n;
+            orgNotificationsEnqueued += n;
           } else if (now.getTime() >= graceEnd.getTime()) {
             await tx
               .update(subscriptions)
@@ -583,20 +936,22 @@ export async function runExpiryMonitorJob(params?: {
               );
 
             summary.movedToExpired += 1;
+            orgMovedToExpired += 1;
 
-            summary.notificationsEnqueued +=
-              await enqueueDomainEventNotifications(
-                {
-                  organizationId: org.id,
-                  organizationName: org.name,
-                  customerId: sub.customerId,
-                  subscriptionId: sub.id,
-                  eventType: "post_expiry",
-                  bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:expired`,
-                  variables: baseVars,
-                },
-                tx,
-              );
+            const n = await enqueueDomainEventNotifications(
+              {
+                organizationId: org.id,
+                organizationName: org.name,
+                customerId: sub.customerId,
+                subscriptionId: sub.id,
+                eventType: "post_expiry",
+                bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:expired`,
+                variables: baseVars,
+              },
+              tx,
+            );
+            summary.notificationsEnqueued += n;
+            orgNotificationsEnqueued += n;
           }
           continue;
         }
@@ -616,19 +971,20 @@ export async function runExpiryMonitorJob(params?: {
                   : null;
 
         if (reminderEvent) {
-          summary.notificationsEnqueued +=
-            await enqueueDomainEventNotifications(
-              {
-                organizationId: org.id,
-                organizationName: org.name,
-                customerId: sub.customerId,
-                subscriptionId: sub.id,
-                eventType: reminderEvent,
-                bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:${reminderEvent}`,
-                variables: baseVars,
-              },
-              tx,
-            );
+          const n = await enqueueDomainEventNotifications(
+            {
+              organizationId: org.id,
+              organizationName: org.name,
+              customerId: sub.customerId,
+              subscriptionId: sub.id,
+              eventType: reminderEvent,
+              bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:${reminderEvent}`,
+              variables: baseVars,
+            },
+            tx,
+          );
+          summary.notificationsEnqueued += n;
+          orgNotificationsEnqueued += n;
         }
 
         // 3. Automated renewal workflow opens renewal_event inside 7-day window
@@ -654,14 +1010,15 @@ export async function runExpiryMonitorJob(params?: {
             .returning({ id: renewalEvents.id });
           if (inserted.length > 0) {
             summary.renewalEventsCreated += 1;
+            orgRenewalEventsCreated += 1;
           }
         }
       }
 
       if (
-        summary.movedToPastDue > 0 ||
-        summary.movedToExpired > 0 ||
-        summary.renewalEventsCreated > 0
+        orgMovedToPastDue > 0 ||
+        orgMovedToExpired > 0 ||
+        orgRenewalEventsCreated > 0
       ) {
         await recordActivity(
           {
@@ -672,10 +1029,10 @@ export async function runExpiryMonitorJob(params?: {
             entityId: org.id,
             correlationId,
             metadata: {
-              movedToPastDue: summary.movedToPastDue,
-              movedToExpired: summary.movedToExpired,
-              renewalEventsCreated: summary.renewalEventsCreated,
-              notificationsEnqueued: summary.notificationsEnqueued,
+              movedToPastDue: orgMovedToPastDue,
+              movedToExpired: orgMovedToExpired,
+              renewalEventsCreated: orgRenewalEventsCreated,
+              notificationsEnqueued: orgNotificationsEnqueued,
             },
           },
           tx,

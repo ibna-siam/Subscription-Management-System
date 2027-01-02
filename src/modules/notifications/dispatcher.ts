@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getPoolDb, withTransaction } from "@/db/client";
 import {
   notifications,
@@ -107,6 +107,21 @@ export async function runNotificationDispatcherJob(params?: {
         continue;
       }
 
+      // Strictly block silent fallback to global env credentials when tenant BYOK is unconfigured.
+      if (byokEmail.source === "unconfigured" && !params?.emailEnvOverrides) {
+        await poolDb
+          .update(notifications)
+          .set({
+            status: "failed_permanent",
+            lastError: "Organization Resend integration is not configured or disabled.",
+            leaseExpiresAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(notifications.id, row.id));
+        summary.failedPermanent += 1;
+        continue;
+      }
+
       const emailOverrides =
         byokEmail.source === "byok" && byokEmail.apiKey && byokEmail.fromHeader
           ? {
@@ -144,7 +159,12 @@ export async function runNotificationDispatcherJob(params?: {
         await poolDb
           .update(organizationIntegrations)
           .set({ lastDeliveredAt: sentAt, updatedAt: sentAt })
-          .where(eq(organizationIntegrations.organizationId, row.organization_id));
+          .where(
+            and(
+              eq(organizationIntegrations.organizationId, row.organization_id),
+              eq(organizationIntegrations.provider, "resend"),
+            ),
+          );
         summary.sent += 1;
       } else {
         const isConfigMissing =
@@ -203,6 +223,21 @@ export async function runNotificationDispatcherJob(params?: {
       continue;
     }
 
+    // Strictly block silent fallback to global env credentials when tenant BYOK is unconfigured.
+    if (byokTg.source === "unconfigured" && !params?.telegramEnvOverrides) {
+      await poolDb
+        .update(notifications)
+        .set({
+          status: "failed_permanent",
+          lastError: "Organization Telegram integration is not configured or disabled.",
+          leaseExpiresAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(notifications.id, row.id));
+      summary.failedPermanent += 1;
+      continue;
+    }
+
     const tgOutcome = await sendTelegramMessage(
       {
         chatId: row.recipient,
@@ -215,6 +250,7 @@ export async function runNotificationDispatcherJob(params?: {
     );
 
     if (tgOutcome.ok) {
+      const sentAt = new Date();
       await poolDb
         .update(notifications)
         .set({
@@ -222,11 +258,20 @@ export async function runNotificationDispatcherJob(params?: {
           providerMessageId: tgOutcome.messageId,
           providerStatusCode: tgOutcome.statusCode,
           lastError: null,
-          sentAt: new Date(),
+          sentAt,
           leaseExpiresAt: null,
-          updatedAt: new Date(),
+          updatedAt: sentAt,
         })
         .where(eq(notifications.id, row.id));
+      await poolDb
+        .update(organizationIntegrations)
+        .set({ lastDeliveredAt: sentAt, updatedAt: sentAt })
+        .where(
+          and(
+            eq(organizationIntegrations.organizationId, row.organization_id),
+            eq(organizationIntegrations.provider, "telegram"),
+          ),
+        );
       summary.sent += 1;
     } else {
       const exhausted = row.attempt_count >= row.max_attempts;

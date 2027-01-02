@@ -11,11 +11,26 @@ export const metadata: Metadata = {
   title: "Sales",
 };
 
-export default async function SalesPage() {
+const SALE_FILTER_TABS = [
+  { key: "all", label: "All" },
+  { key: "due", label: "Due / Unpaid" },
+  { key: "paid", label: "Paid" },
+  { key: "partially_refunded", label: "Partially refunded" },
+  { key: "refunded", label: "Refunded" },
+] as const;
+
+export default async function SalesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
   const ctx = await requireTenantContext();
   if (!hasRolePermission(ctx.membership.role, { sales: ["read"] })) {
     redirect("/access-denied?reason=role");
   }
+
+  const sp = await searchParams;
+  const statusFilter = sp.status || "all";
 
   const canCreate = hasRolePermission(ctx.membership.role, {
     sales: ["create"],
@@ -23,6 +38,7 @@ export default async function SalesPage() {
   const result = await listSalesForTenant({
     organizationId: ctx.organization.id,
     actorRole: ctx.membership.role,
+    status: statusFilter,
   });
 
   return (
@@ -40,6 +56,31 @@ export default async function SalesPage() {
           </Link>
         ) : null}
       </div>
+
+      <nav aria-label="Filter sales by status">
+        <ul className="m-0 flex flex-wrap gap-2 list-none p-0" role="list">
+          {SALE_FILTER_TABS.map((tab) => {
+            const selected = statusFilter === tab.key;
+            const href = tab.key === "all" ? "/sales" : `/sales?status=${tab.key}`;
+            return (
+              <li key={tab.key}>
+                <Link
+                  href={href}
+                  aria-current={selected ? "page" : undefined}
+                  className="inline-flex min-h-9 items-center rounded-md px-3 py-1.5 text-xs font-semibold no-underline"
+                  style={{
+                    backgroundColor: selected ? "var(--accent)" : "var(--bg-surface)",
+                    color: selected ? "var(--accent-fg)" : "var(--text-secondary)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  {tab.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
 
       {result.items.length === 0 ? (
         <div

@@ -282,6 +282,8 @@ export function InventoryClient({
             <input
               type="number"
               required
+              min={movementType === "adjust" ? undefined : 1}
+              placeholder={movementType === "adjust" ? "e.g. -2 or +5" : "Qty"}
               value={moveQty}
               onChange={(e) => setMoveQty(e.target.value)}
               className="field-input text-sm tabular-nums sm:col-span-2"

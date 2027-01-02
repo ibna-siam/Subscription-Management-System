@@ -1,11 +1,14 @@
-import { and, count, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { type DbExecutor, getDb } from "@/db/client";
 import {
   customers,
+  digitalAccounts,
+  inventoryItems,
   notifications,
   payments,
   plans,
   products,
+  purchaseOrders,
   refunds,
   renewalEvents,
   sales,
@@ -34,23 +37,55 @@ function serializeCurrencyMap(map: CurrencyTotalMap) {
 
 export async function getOperationalDashboardData(params: {
   organizationId: string;
+  includeRecentRenewals?: boolean;
   executor?: DbExecutor;
 }) {
   const executor = params.executor ?? getDb();
   const now = new Date();
   const sevenDaysAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const includeRecentRenewals = params.includeRecentRenewals ?? true;
 
   const [
-    allSubs,
+    subStatusRows,
+    expiringSoonRow,
+    urgentRenewalRows,
     customerCountRow,
-    openSales,
+    pendingBalanceRows,
     recentPayments,
     recentRenewals,
     notificationCounts,
+    lowStockCountRow,
+    fullAccountsCountRow,
+    unpaidPoCountRow,
   ] = await Promise.all([
     executor
       .select({
-        sub: subscriptions,
+        status: subscriptions.status,
+        value: count(),
+      })
+      .from(subscriptions)
+      .where(eq(subscriptions.organizationId, params.organizationId))
+      .groupBy(subscriptions.status),
+    executor
+      .select({ value: count() })
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.organizationId, params.organizationId),
+          eq(subscriptions.status, "active"),
+          gte(subscriptions.currentPeriodEnd, now),
+          lte(subscriptions.currentPeriodEnd, sevenDaysAhead),
+        ),
+      ),
+    executor
+      .select({
+        sub: {
+          id: subscriptions.id,
+          status: subscriptions.status,
+          currentPeriodEnd: subscriptions.currentPeriodEnd,
+          priceMinor: subscriptions.priceMinor,
+          currency: subscriptions.currency,
+        },
         customerName: customers.displayName,
         productName: products.name,
         planName: plans.name,
@@ -59,7 +94,21 @@ export async function getOperationalDashboardData(params: {
       .innerJoin(customers, eq(subscriptions.customerId, customers.id))
       .innerJoin(products, eq(subscriptions.productId, products.id))
       .innerJoin(plans, eq(subscriptions.planId, plans.id))
-      .where(eq(subscriptions.organizationId, params.organizationId)),
+      .where(
+        and(
+          eq(subscriptions.organizationId, params.organizationId),
+          or(
+            eq(subscriptions.status, "past_due"),
+            and(
+              eq(subscriptions.status, "active"),
+              gte(subscriptions.currentPeriodEnd, now),
+              lte(subscriptions.currentPeriodEnd, sevenDaysAhead),
+            ),
+          ),
+        ),
+      )
+      .orderBy(asc(subscriptions.currentPeriodEnd))
+      .limit(8),
     executor
       .select({ value: count() })
       .from(customers)
@@ -70,17 +119,30 @@ export async function getOperationalDashboardData(params: {
         ),
       ),
     executor
-      .select()
+      .select({
+        currency: sales.currency,
+        remainingMinor: sql<string>`COALESCE(SUM(${sales.totalMinor} - ${sales.paidMinor}), 0)::text`,
+      })
       .from(sales)
       .where(
         and(
           eq(sales.organizationId, params.organizationId),
           inArray(sales.status, ["open", "partially_paid"]),
+          sql`${sales.totalMinor} > ${sales.paidMinor}`,
         ),
-      ),
+      )
+      .groupBy(sales.currency),
     executor
       .select({
-        payment: payments,
+        payment: {
+          id: payments.id,
+          saleId: payments.saleId,
+          paymentMethod: payments.paymentMethod,
+          amountMinor: payments.amountMinor,
+          currency: payments.currency,
+          status: payments.status,
+          paidAt: payments.paidAt,
+        },
         customerName: customers.displayName,
         saleNumber: sales.saleNumber,
       })
@@ -90,21 +152,23 @@ export async function getOperationalDashboardData(params: {
       .where(eq(payments.organizationId, params.organizationId))
       .orderBy(desc(payments.paidAt))
       .limit(6),
-    executor
-      .select({
-        event: renewalEvents,
-        customerName: customers.displayName,
-        productName: products.name,
-        planName: plans.name,
-      })
-      .from(renewalEvents)
-      .innerJoin(subscriptions, eq(renewalEvents.subscriptionId, subscriptions.id))
-      .innerJoin(customers, eq(subscriptions.customerId, customers.id))
-      .innerJoin(products, eq(subscriptions.productId, products.id))
-      .innerJoin(plans, eq(subscriptions.planId, plans.id))
-      .where(eq(renewalEvents.organizationId, params.organizationId))
-      .orderBy(desc(renewalEvents.createdAt))
-      .limit(6),
+    includeRecentRenewals
+      ? executor
+          .select({
+            event: renewalEvents,
+            customerName: customers.displayName,
+            productName: products.name,
+            planName: plans.name,
+          })
+          .from(renewalEvents)
+          .innerJoin(subscriptions, eq(renewalEvents.subscriptionId, subscriptions.id))
+          .innerJoin(customers, eq(subscriptions.customerId, customers.id))
+          .innerJoin(products, eq(subscriptions.productId, products.id))
+          .innerJoin(plans, eq(subscriptions.planId, plans.id))
+          .where(eq(renewalEvents.organizationId, params.organizationId))
+          .orderBy(desc(renewalEvents.createdAt))
+          .limit(6)
+      : Promise.resolve([]),
     executor
       .select({
         status: notifications.status,
@@ -113,49 +177,57 @@ export async function getOperationalDashboardData(params: {
       .from(notifications)
       .where(eq(notifications.organizationId, params.organizationId))
       .groupBy(notifications.status),
+    executor
+      .select({ value: count() })
+      .from(inventoryItems)
+      .where(
+        and(
+          eq(inventoryItems.organizationId, params.organizationId),
+          inArray(inventoryItems.status, ["low_stock", "out_of_stock"]),
+        ),
+      ),
+    executor
+      .select({ value: count() })
+      .from(digitalAccounts)
+      .where(
+        and(
+          eq(digitalAccounts.organizationId, params.organizationId),
+          eq(digitalAccounts.status, "fully_allocated"),
+        ),
+      ),
+    executor
+      .select({ value: count() })
+      .from(purchaseOrders)
+      .where(
+        and(
+          eq(purchaseOrders.organizationId, params.organizationId),
+          ne(purchaseOrders.status, "canceled"),
+          sql`${purchaseOrders.totalMinor} > ${purchaseOrders.paidMinor}`,
+        ),
+      ),
   ]);
 
   let activeCount = 0;
-  let expiringSoonCount = 0;
   let expiredCount = 0;
   let pastDueCount = 0;
   let pendingPaymentCount = 0;
-  const urgentRenewals: typeof allSubs = [];
 
-  for (const row of allSubs) {
-    const s = row.sub;
-    if (s.status === "active") {
-      activeCount += 1;
-      if (
-        s.currentPeriodEnd &&
-        s.currentPeriodEnd.getTime() >= now.getTime() &&
-        s.currentPeriodEnd.getTime() <= sevenDaysAhead.getTime()
-      ) {
-        expiringSoonCount += 1;
-        urgentRenewals.push(row);
-      }
-    } else if (s.status === "past_due") {
-      pastDueCount += 1;
-      urgentRenewals.push(row);
-    } else if (s.status === "expired") {
-      expiredCount += 1;
-    } else if (s.status === "pending_payment") {
-      pendingPaymentCount += 1;
-    }
+  for (const row of subStatusRows) {
+    const n = Number(row.value);
+    if (row.status === "active") activeCount = n;
+    else if (row.status === "past_due") pastDueCount = n;
+    else if (row.status === "expired") expiredCount = n;
+    else if (row.status === "pending_payment") pendingPaymentCount = n;
   }
 
-  urgentRenewals.sort((a, b) => {
-    const at = a.sub.currentPeriodEnd?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    const bt = b.sub.currentPeriodEnd?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    return at - bt;
-  });
+  const expiringSoonCount = Number(expiringSoonRow[0]?.value ?? 0);
 
-  // Strictly currency-separated pending balance totals
+  // Strictly currency-separated pending balance totals (aggregated in SQL)
   const pendingByCurrency: CurrencyTotalMap = {};
-  for (const s of openSales) {
-    const remaining = s.totalMinor - s.paidMinor;
+  for (const row of pendingBalanceRows) {
+    const remaining = BigInt(row.remainingMinor || "0");
     if (remaining > 0n) {
-      addCurrencyAmount(pendingByCurrency, s.currency, remaining);
+      addCurrencyAmount(pendingByCurrency, row.currency, remaining);
     }
   }
 
@@ -189,10 +261,15 @@ export async function getOperationalDashboardData(params: {
     pendingPaymentCount,
     totalCustomers: Number(customerCountRow[0]?.value ?? 0),
     pendingBalancesByCurrency: serializeCurrencyMap(pendingByCurrency),
-    urgentRenewals: urgentRenewals.slice(0, 8),
+    urgentRenewals: urgentRenewalRows,
     recentPayments,
     recentRenewals,
     deliveryStats,
+    taskCounts: {
+      lowStockItems: Number(lowStockCountRow[0]?.value ?? 0),
+      fullDigitalAccounts: Number(fullAccountsCountRow[0]?.value ?? 0),
+      unpaidPurchaseOrders: Number(unpaidPoCountRow[0]?.value ?? 0),
+    },
   };
 }
 
@@ -206,19 +283,35 @@ export async function getCurrencyWiseFinancialSummary(params: {
 
   const [allSales, allPayments, allRefunds] = await Promise.all([
     executor
-      .select()
+      .select({
+        status: sales.status,
+        currency: sales.currency,
+        subtotalMinor: sales.subtotalMinor,
+        discountMinor: sales.discountMinor,
+        totalMinor: sales.totalMinor,
+        paidMinor: sales.paidMinor,
+      })
       .from(sales)
       .where(eq(sales.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        currency: payments.currency,
+        amountMinor: payments.amountMinor,
+      })
       .from(payments)
       .where(eq(payments.organizationId, params.organizationId)),
     executor
-      .select()
+      .select({
+        status: refunds.status,
+        currency: refunds.currency,
+        amountMinor: refunds.amountMinor,
+      })
       .from(refunds)
       .where(eq(refunds.organizationId, params.organizationId)),
   ]);
 
+  const grossBeforeDiscounts: CurrencyTotalMap = {};
+  const discounts: CurrencyTotalMap = {};
   const grossSales: CurrencyTotalMap = {};
   const collected: CurrencyTotalMap = {};
   const refunded: CurrencyTotalMap = {};
@@ -226,6 +319,8 @@ export async function getCurrencyWiseFinancialSummary(params: {
 
   for (const s of allSales) {
     if (s.status === "draft" || s.status === "voided") continue;
+    addCurrencyAmount(grossBeforeDiscounts, s.currency, s.subtotalMinor);
+    addCurrencyAmount(discounts, s.currency, s.discountMinor);
     addCurrencyAmount(grossSales, s.currency, s.totalMinor);
     const bal = s.totalMinor - s.paidMinor;
     if (bal > 0n) addCurrencyAmount(outstanding, s.currency, bal);
@@ -248,6 +343,8 @@ export async function getCurrencyWiseFinancialSummary(params: {
   ).sort();
 
   return currencies.map((currency) => {
+    const preDiscount = grossBeforeDiscounts[currency] ?? 0n;
+    const disc = discounts[currency] ?? 0n;
     const gross = grossSales[currency] ?? 0n;
     const paid = collected[currency] ?? 0n;
     const ref = refunded[currency] ?? 0n;
@@ -255,6 +352,8 @@ export async function getCurrencyWiseFinancialSummary(params: {
     const net = paid - ref;
     return {
       currency,
+      grossSalesBeforeDiscountsMinor: preDiscount,
+      discountsMinor: disc,
       grossSalesMinor: gross,
       collectedMinor: paid,
       refundedMinor: ref,
@@ -411,9 +510,20 @@ export async function generateReportCsv(params: {
     executor,
   });
   const csv = buildCsvDocument(
-    ["Currency", "Gross Sales", "Collected", "Refunded", "Net Collected", "Outstanding"],
+    [
+      "Currency",
+      "Gross Sales (Before Discounts)",
+      "Discounts",
+      "Sales After Discounts",
+      "Collected Cash",
+      "Refunds",
+      "Net Collected Cash",
+      "Outstanding Receivables",
+    ],
     summary.map((s) => [
       s.currency,
+      formatMinorUnitsToMajorString(s.grossSalesBeforeDiscountsMinor, s.currency),
+      formatMinorUnitsToMajorString(s.discountsMinor, s.currency),
       formatMinorUnitsToMajorString(s.grossSalesMinor, s.currency),
       formatMinorUnitsToMajorString(s.collectedMinor, s.currency),
       formatMinorUnitsToMajorString(s.refundedMinor, s.currency),

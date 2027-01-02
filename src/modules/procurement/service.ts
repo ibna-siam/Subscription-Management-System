@@ -239,7 +239,12 @@ export async function createPurchaseOrder(params: {
       const insertedItems = [];
       for (const item of preparedItems) {
         const [prod] = await tx
-          .select({ id: products.id })
+          .select({
+            id: products.id,
+            name: products.name,
+            productType: products.productType,
+            fulfillmentMode: products.fulfillmentMode,
+          })
           .from(products)
           .where(
             and(
@@ -250,6 +255,19 @@ export async function createPurchaseOrder(params: {
           .limit(1);
         if (!prod) {
           throw new NotFoundError("Product not found in this organization.");
+        }
+        const isPhysicalProduct =
+          prod.productType === "physical_membership" ||
+          prod.fulfillmentMode === "physical_access";
+        if (item.itemType === "digital_account" && isPhysicalProduct) {
+          throw new ValidationError(
+            `Physical product '${prod.name}' cannot be ordered as a digital account.`,
+          );
+        }
+        if (item.itemType === "physical_stock" && !isPhysicalProduct) {
+          throw new ValidationError(
+            `Digital product '${prod.name}' cannot be ordered as physical stock.`,
+          );
         }
 
         const [createdItem] = await tx
@@ -349,6 +367,38 @@ export async function receivePurchaseOrderItem(params: {
       );
     }
 
+    const [poProduct] = await tx
+      .select({
+        id: products.id,
+        name: products.name,
+        productType: products.productType,
+        fulfillmentMode: products.fulfillmentMode,
+      })
+      .from(products)
+      .where(
+        and(
+          eq(products.organizationId, params.organizationId),
+          eq(products.id, poItem.productId),
+        ),
+      )
+      .limit(1);
+    if (!poProduct) {
+      throw new NotFoundError("Linked product not found in this organization.");
+    }
+    const isPhysicalProduct =
+      poProduct.productType === "physical_membership" ||
+      poProduct.fulfillmentMode === "physical_access";
+    if (poItem.itemType === "digital_account" && isPhysicalProduct) {
+      throw new ValidationError(
+        `Physical product '${poProduct.name}' cannot be received as a digital account.`,
+      );
+    }
+    if (poItem.itemType === "physical_stock" && !isPhysicalProduct) {
+      throw new ValidationError(
+        `Digital product '${poProduct.name}' cannot be received as physical stock.`,
+      );
+    }
+
     const nextReceived = poItem.quantityReceived + params.quantityToReceive;
     await tx
       .update(purchaseOrderItems)
@@ -385,34 +435,43 @@ export async function receivePurchaseOrderItem(params: {
           .limit(1);
       }
 
-      if (invItem) {
-        const nextBalance = invItem.quantityOnHand + params.quantityToReceive;
-        const nextStatus = deriveInventoryStatus(
-          nextBalance,
-          invItem.lowStockThreshold,
-          invItem.status as InventoryStatus,
+      if (!invItem) {
+        throw new ValidationError(
+          "No matching physical inventory item exists for this purchase order line item. Create the inventory item first before receiving stock.",
         );
-        await tx
-          .update(inventoryItems)
-          .set({
-            quantityOnHand: nextBalance,
-            status: nextStatus,
-            updatedAt: new Date(),
-          })
-          .where(eq(inventoryItems.id, invItem.id));
-
-        await tx.insert(stockMovements).values({
-          organizationId: params.organizationId,
-          inventoryItemId: invItem.id,
-          movementType: "receive",
-          quantityDelta: params.quantityToReceive,
-          balanceAfter: nextBalance,
-          referenceType: "purchase_order",
-          referenceId: po.poNumber,
-          reason: `Received from PO ${po.poNumber}: ${poItem.description}`,
-          recordedBy: params.actorUserId,
-        });
       }
+      if (invItem.status === "archived") {
+        throw new ConflictError(
+          "Cannot receive stock into an archived inventory item. Restore it first.",
+        );
+      }
+
+      const nextBalance = invItem.quantityOnHand + params.quantityToReceive;
+      const nextStatus = deriveInventoryStatus(
+        nextBalance,
+        invItem.lowStockThreshold,
+        invItem.status as InventoryStatus,
+      );
+      await tx
+        .update(inventoryItems)
+        .set({
+          quantityOnHand: nextBalance,
+          status: nextStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(inventoryItems.id, invItem.id));
+
+      await tx.insert(stockMovements).values({
+        organizationId: params.organizationId,
+        inventoryItemId: invItem.id,
+        movementType: "receive",
+        quantityDelta: params.quantityToReceive,
+        balanceAfter: nextBalance,
+        referenceType: "purchase_order",
+        referenceId: po.poNumber,
+        reason: `Received from PO ${po.poNumber}: ${poItem.description}`,
+        recordedBy: params.actorUserId,
+      });
     }
 
     // Phase 5 Integration: Register purchased digital accounts
@@ -516,6 +575,9 @@ export async function recordSupplierPayment(params: {
         .for("update")
         .limit(1);
       if (!po) throw new NotFoundError("Purchase order not found.");
+      if (po.status === "canceled") {
+        throw new ConflictError("Cannot record payment against a canceled purchase order.");
+      }
 
       const amountMinor = parseMajorToMinorUnits(parsed.amountMajor, po.currency);
       if (amountMinor <= 0n) {

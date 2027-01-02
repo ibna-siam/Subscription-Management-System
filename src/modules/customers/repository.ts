@@ -3,6 +3,8 @@ import { type DbExecutor, getDb } from "@/db/client";
 import {
   customers,
   payments,
+  plans,
+  products,
   sales,
   subscriptions,
   type CustomerStatus,
@@ -185,8 +187,18 @@ export async function getCustomerHistoryRepo(
 ) {
   const [customerSubs, customerSales, customerPayments] = await Promise.all([
     executor
-      .select()
+      .select({
+        id: subscriptions.id,
+        status: subscriptions.status,
+        currentPeriodEnd: subscriptions.currentPeriodEnd,
+        priceMinor: subscriptions.priceMinor,
+        currency: subscriptions.currency,
+        productName: products.name,
+        planName: plans.name,
+      })
       .from(subscriptions)
+      .innerJoin(products, eq(subscriptions.productId, products.id))
+      .innerJoin(plans, eq(subscriptions.planId, plans.id))
       .where(
         and(
           eq(subscriptions.organizationId, organizationId),

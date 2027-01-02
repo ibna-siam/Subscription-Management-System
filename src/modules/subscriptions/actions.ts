@@ -11,6 +11,7 @@ import { resolveCorrelationId } from "@/lib/correlation";
 import { requireTenantContext } from "@/modules/organizations/context";
 import {
   cancelSubscription,
+  createRenewalSaleForSubscription,
   initiateManualRenewal,
   pauseSubscription,
   resumeSubscription,
@@ -133,6 +134,49 @@ export async function initiateRenewalAction(input: {
     revalidatePath("/renewals");
     revalidatePath(`/subscriptions/${input.subscriptionId}`);
     return actionSuccess({ id: created.id }, correlationId);
+  } catch (error) {
+    return actionFailure(error, correlationId, { module: "renewals" });
+  }
+}
+
+export async function createRenewalSaleAction(input: {
+  expectedOrganizationId?: string;
+  subscriptionId: string;
+  replacementPlanId?: string;
+  followUpNote?: string;
+}): Promise<
+  ActionResult<{ saleId: string; saleNumber: string; reused: boolean }>
+> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      expectedOrganizationId: input.expectedOrganizationId,
+      permissions: { renewals: ["initiate"], sales: ["create"] },
+    });
+    const res = await createRenewalSaleForSubscription({
+      organizationId: ctx.organization.id,
+      actorUserId: ctx.user.id,
+      actorRole: ctx.membership.role,
+      correlationId,
+      subscriptionId: input.subscriptionId,
+      replacementPlanId: input.replacementPlanId,
+      followUpNote: input.followUpNote,
+    });
+    revalidatePath("/sales");
+    revalidatePath(`/sales/${res.sale.id}`);
+    revalidatePath("/renewals");
+    revalidatePath(`/subscriptions/${input.subscriptionId}`);
+    revalidatePath("/dashboard");
+    return actionSuccess(
+      {
+        saleId: res.sale.id,
+        saleNumber: res.sale.saleNumber,
+        reused: res.reusedExistingSale,
+      },
+      correlationId,
+    );
   } catch (error) {
     return actionFailure(error, correlationId, { module: "renewals" });
   }

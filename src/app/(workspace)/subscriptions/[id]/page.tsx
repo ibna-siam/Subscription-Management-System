@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { listPlansForTenant } from "@/modules/catalog/service";
 import { formatMoneyDisplay } from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
@@ -35,6 +36,25 @@ export default async function SubscriptionDetailPage({
     notFound();
   }
 
+  const canRenew = hasRolePermission(ctx.membership.role, {
+    renewals: ["initiate"],
+  });
+  const availablePlans =
+    canRenew && ["active", "past_due", "expired"].includes(detail.subscription.status)
+      ? await listPlansForTenant({
+          organizationId: ctx.organization.id,
+          actorRole: ctx.membership.role,
+          includeInactive: false,
+        })
+      : [];
+
+  const sortedPlans = [...availablePlans].sort((a, b) => {
+    const aMatch = a.plan.productId === detail.subscription.productId ? 0 : 1;
+    const bMatch = b.plan.productId === detail.subscription.productId ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return a.productName.localeCompare(b.productName) || a.plan.name.localeCompare(b.plan.name);
+  });
+
   const { subscription, customer, product, plan, periods, renewals } = detail;
 
   return (
@@ -54,13 +74,69 @@ export default async function SubscriptionDetailPage({
             </Link>
           </p>
         </div>
-        <StatusBadge status={subscription.status} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href={`/customers/${customer.id}`}
+            className="btn-secondary text-sm"
+          >
+            View customer
+          </Link>
+          <StatusBadge status={subscription.status} />
+        </div>
       </div>
 
-      {subscription.upstreamActionRequired ? (
+      {/* Contextual Subscription Summary */}
+      <section
+        aria-label="Subscription summary"
+        className="surface-card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div>
+          <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
+            Current plan &amp; price
+          </p>
+          <p className="m-0 mt-1 font-mono text-sm font-semibold tabular-nums">
+            {formatMoneyDisplay(subscription.priceMinor, subscription.currency)}
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
+            Current expiry (UTC)
+          </p>
+          <p className="m-0 mt-1 font-mono text-sm font-semibold tabular-nums">
+            {subscription.currentPeriodEnd?.toISOString().slice(0, 10) ?? "Not activated"}
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
+            Renewal mode
+          </p>
+          <p className="m-0 mt-1 text-sm font-medium capitalize">
+            {subscription.renewalMode.replace(/_/g, " ")}
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
+            Billing cycle
+          </p>
+          <p className="m-0 mt-1 text-sm font-medium tabular-nums">
+            Every {subscription.intervalCount}{" "}
+            {subscription.intervalCount === 1
+              ? subscription.billingInterval
+              : `${subscription.billingInterval}s`}
+          </p>
+        </div>
+      </section>
+
+      {subscription.upstreamActionRequired && subscription.status !== "canceled" ? (
         <AlertBanner tone="warning" title="Manual upstream provider action required">
           {subscription.upstreamActionNote ??
             "This subscription involves an external vendor account. Confirm vendor term extension manually after payment clears."}
+        </AlertBanner>
+      ) : null}
+
+      {subscription.status === "canceled" && subscription.cancelReason ? (
+        <AlertBanner tone="info" title="Subscription canceled">
+          Reason: {subscription.cancelReason}
         </AlertBanner>
       ) : null}
 
@@ -77,9 +153,15 @@ export default async function SubscriptionDetailPage({
         canCancel={hasRolePermission(ctx.membership.role, {
           subscriptions: ["cancel"],
         })}
-        canRenew={hasRolePermission(ctx.membership.role, {
-          renewals: ["initiate"],
-        })}
+        canRenew={canRenew}
+        currentPlanId={subscription.planId}
+        replacementPlans={sortedPlans.map((p) => ({
+          id: p.plan.id,
+          label: `${p.productName} — ${p.plan.name} (${formatMoneyDisplay(p.plan.priceMinor, p.plan.currency)})`,
+          isSameProduct: p.plan.productId === subscription.productId,
+          priceDisplay: formatMoneyDisplay(p.plan.priceMinor, p.plan.currency),
+          intervalLabel: `Every ${p.plan.intervalCount} ${p.plan.intervalCount === 1 ? p.plan.billingInterval : `${p.plan.billingInterval}s`}`,
+        }))}
       />
 
       <section className="space-y-3">

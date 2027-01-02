@@ -26,10 +26,15 @@ export async function POST(request: NextRequest) {
       throw new UnauthorizedError("Invalid Resend webhook signature.");
     }
 
-    const payload = JSON.parse(rawBody) as {
+    let payload: {
       type?: string;
       data?: { email_id?: string; bounce?: { message?: string } };
     };
+    try {
+      payload = JSON.parse(rawBody) as typeof payload;
+    } catch {
+      throw new ValidationError("Invalid JSON webhook payload.");
+    }
     const emailId = payload.data?.email_id;
     if (!payload.type || !emailId) {
       throw new ValidationError("Missing event type or email_id in webhook payload.");

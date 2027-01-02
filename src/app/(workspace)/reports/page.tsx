@@ -57,10 +57,12 @@ export default async function ReportsPage() {
                 <tr>
                   <th scope="col">Currency</th>
                   <th scope="col">Gross sales</th>
-                  <th scope="col">Collected</th>
-                  <th scope="col">Refunded</th>
+                  <th scope="col">Discounts</th>
+                  <th scope="col">After discounts</th>
+                  <th scope="col">Collected cash</th>
+                  <th scope="col">Refunds</th>
                   <th scope="col">Net collected</th>
-                  <th scope="col">Outstanding</th>
+                  <th scope="col">Receivables</th>
                 </tr>
               </thead>
               <tbody>
@@ -70,6 +72,16 @@ export default async function ReportsPage() {
                       {row.currency}
                     </th>
                     <td className="font-mono text-xs tabular-nums">
+                      {formatMoneyDisplay(row.grossSalesBeforeDiscountsMinor, row.currency, {
+                        includeCode: false,
+                      })}
+                    </td>
+                    <td className="font-mono text-xs tabular-nums">
+                      {formatMoneyDisplay(row.discountsMinor, row.currency, {
+                        includeCode: false,
+                      })}
+                    </td>
+                    <td className="font-mono text-xs font-semibold tabular-nums">
                       {formatMoneyDisplay(row.grossSalesMinor, row.currency, {
                         includeCode: false,
                       })}

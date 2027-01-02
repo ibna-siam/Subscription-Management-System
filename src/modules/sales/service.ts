@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { type DbExecutor, getDb, withTransaction } from "@/db/client";
 import {
@@ -116,8 +116,19 @@ async function resolveFxSnapshot(
     tx,
   );
   if (inverse) {
+    // Store the true directional rate (1 txCurrency = ? baseCurrency) using pure BigInt scaled math
+    const parsedInverse = parseExchangeRate(inverse.rate);
+    const scale = 100_000_000n;
+    const invertedScaled =
+      parsedInverse.scaledRate > 0n
+        ? (scale * scale + parsedInverse.scaledRate / 2n) / parsedInverse.scaledRate
+        : 0n;
+    const intPart = invertedScaled / scale;
+    const fracPart = (invertedScaled % scale).toString().padStart(8, "0");
+    const directionalRate = `${intPart}.${fracPart}`;
+
     return {
-      exchangeRateToBase: inverse.rate,
+      exchangeRateToBase: directionalRate,
       convert: (minor) =>
         convertMinorUnitsWithQuote({
           amountMinor: minor,
@@ -200,6 +211,11 @@ export async function createSale(params: {
       .limit(1);
     if (!customer) {
       throw new NotFoundError("Customer not found in this organization.");
+    }
+    if (customer.isArchived) {
+      throw new ConflictError(
+        "Cannot create a new sale for an archived customer. Restore the customer first.",
+      );
     }
 
     const fx = await resolveFxSnapshot(
@@ -519,12 +535,19 @@ export async function recordPayment(params: {
             eq(sales.id, data.saleId),
           ),
         )
+        .for("update")
         .limit(1);
       if (!sale) {
         throw new NotFoundError("Sale not found in this organization.");
       }
-      if (sale.status === "voided") {
-        throw new ConflictError("Cannot record a payment against a voided sale.");
+      if (
+        sale.status === "voided" ||
+        sale.status === "draft" ||
+        sale.status === "refunded"
+      ) {
+        throw new ConflictError(
+          `Cannot record a payment against a '${sale.status}' sale.`,
+        );
       }
 
       const settledSaleCurrencyMinor =
@@ -613,14 +636,48 @@ export async function recordPayment(params: {
 
       // Activate/renew linked subscriptions when sale is fully paid
       if (isFullyPaid) {
-        const linkedSubs = data.subscriptionId
+        // Resolve renewal event linked directly to this renewal sale if caller didn't pass IDs explicitly
+        const resolvedRenewalEvent = data.renewalEventId
+          ? (
+              await tx
+                .select()
+                .from(renewalEvents)
+                .where(
+                  and(
+                    eq(renewalEvents.organizationId, params.organizationId),
+                    eq(renewalEvents.id, data.renewalEventId),
+                  ),
+                )
+                .limit(1)
+            )[0] ?? null
+          : sale.saleType === "renewal"
+            ? (
+                await tx
+                  .select()
+                  .from(renewalEvents)
+                  .where(
+                    and(
+                      eq(renewalEvents.organizationId, params.organizationId),
+                      eq(renewalEvents.renewalSaleId, sale.id),
+                    ),
+                  )
+                  .limit(1)
+              )[0] ?? null
+            : null;
+
+        const targetSubscriptionId =
+          data.subscriptionId || resolvedRenewalEvent?.subscriptionId || null;
+        const targetRenewalEventId =
+          data.renewalEventId || resolvedRenewalEvent?.id || null;
+
+        const linkedSubs = targetSubscriptionId
           ? await tx
               .select()
               .from(subscriptions)
               .where(
                 and(
                   eq(subscriptions.organizationId, params.organizationId),
-                  eq(subscriptions.id, data.subscriptionId),
+                  eq(subscriptions.id, targetSubscriptionId),
                 ),
               )
           : await tx
@@ -641,15 +698,49 @@ export async function recordPayment(params: {
         for (const sub of linkedSubs) {
           if (sub.status === "canceled") continue;
 
+          // For renewal sales, resolve the billed line item so replacement plans
+          // update the subscription's active plan, price, currency, and billing cycle
+          // while leaving all historical periods/sales strictly immutable.
+          let renewalLineItem: typeof saleItems.$inferSelect | null = null;
+          if (sale.saleType === "renewal") {
+            const [itemRow] = await tx
+              .select()
+              .from(saleItems)
+              .where(
+                and(
+                  eq(saleItems.organizationId, params.organizationId),
+                  eq(saleItems.saleId, sale.id),
+                ),
+              )
+              .limit(1);
+            renewalLineItem = itemRow ?? null;
+          }
+
+          const effectiveProductId = renewalLineItem?.productId ?? sub.productId;
+          const effectivePlanId = renewalLineItem?.planId ?? sub.planId;
+          const effectivePriceMinor =
+            renewalLineItem?.lineTotalMinor ?? sub.priceMinor;
+          const effectiveCurrency = renewalLineItem?.currency ?? sub.currency;
+          const effectiveInterval = (renewalLineItem?.billingIntervalSnapshot ??
+            sub.billingInterval) as "day" | "week" | "month" | "year";
+          const effectiveIntervalCount =
+            renewalLineItem?.intervalCountSnapshot ?? sub.intervalCount;
+          const planChanged =
+            renewalLineItem !== null &&
+            (effectivePlanId !== sub.planId ||
+              effectiveProductId !== sub.productId ||
+              effectiveInterval !== sub.billingInterval ||
+              effectiveIntervalCount !== sub.intervalCount);
+
           const periodCalc = calculateNextSubscriptionPeriod({
             currentStatus: sub.status as typeof subscriptions.$inferSelect.status &
               ("draft" | "pending_payment" | "active" | "past_due" | "expired" | "paused" | "canceled"),
             currentPeriodEnd: sub.currentPeriodEnd,
             paidAt,
-            interval: sub.billingInterval as "day" | "week" | "month" | "year",
-            intervalCount: sub.intervalCount,
+            interval: effectiveInterval,
+            intervalCount: effectiveIntervalCount,
             gracePeriodDays: sub.gracePeriodDays,
-            billingAnchorDay: sub.billingAnchorDay,
+            billingAnchorDay: planChanged ? null : sub.billingAnchorDay,
           });
 
           const nextPeriodNumber = sub.currentPeriodNumber + 1;
@@ -669,6 +760,20 @@ export async function recordPayment(params: {
               );
           }
 
+          const priceBaseMinor =
+            effectiveCurrency === org.baseCurrency
+              ? effectivePriceMinor
+              : convertMinorUnitsWithQuote({
+                  amountMinor: effectivePriceMinor,
+                  fromCurrency: effectiveCurrency,
+                  toCurrency: org.baseCurrency,
+                  quote: {
+                    baseCurrency: sale.currency,
+                    quoteCurrency: org.baseCurrency,
+                    rate: sale.exchangeRateToBase,
+                  },
+                });
+
           await tx.insert(subscriptionPeriods).values({
             organizationId: params.organizationId,
             subscriptionId: sub.id,
@@ -678,11 +783,11 @@ export async function recordPayment(params: {
             startsAt: periodCalc.startsAt,
             endsAt: periodCalc.endsAt,
             status: "active",
-            currency: sale.currency,
-            priceMinor: sub.priceMinor,
+            currency: effectiveCurrency,
+            priceMinor: effectivePriceMinor,
             baseCurrencySnapshot: org.baseCurrency,
             exchangeRateToBase: sale.exchangeRateToBase,
-            priceBaseMinor: fx.convert(sub.priceMinor),
+            priceBaseMinor,
             createdAt: now,
           });
 
@@ -690,6 +795,13 @@ export async function recordPayment(params: {
             .update(subscriptions)
             .set({
               status: "active",
+              pausedAt: null,
+              productId: effectiveProductId,
+              planId: effectivePlanId,
+              priceMinor: effectivePriceMinor,
+              currency: effectiveCurrency,
+              billingInterval: effectiveInterval,
+              intervalCount: effectiveIntervalCount,
               currentPeriodNumber: nextPeriodNumber,
               currentPeriodStart: periodCalc.startsAt,
               currentPeriodEnd: periodCalc.endsAt,
@@ -704,7 +816,7 @@ export async function recordPayment(params: {
               ),
             );
 
-          if (data.renewalEventId) {
+          if (targetRenewalEventId) {
             await tx
               .update(renewalEvents)
               .set({
@@ -715,21 +827,21 @@ export async function recordPayment(params: {
               .where(
                 and(
                   eq(renewalEvents.organizationId, params.organizationId),
-                  eq(renewalEvents.id, data.renewalEventId),
+                  eq(renewalEvents.id, targetRenewalEventId),
                 ),
               );
           }
 
-          if (nextPeriodNumber > 1 || data.renewalEventId) {
+          if (nextPeriodNumber > 1 || targetRenewalEventId) {
             const [prod] = await tx
               .select({ name: products.name })
               .from(products)
-              .where(eq(products.id, sub.productId))
+              .where(eq(products.id, effectiveProductId))
               .limit(1);
             const [pln] = await tx
               .select({ name: plans.name })
               .from(plans)
-              .where(eq(plans.id, sub.planId))
+              .where(eq(plans.id, effectivePlanId))
               .limit(1);
 
             await enqueueDomainEventNotifications(
@@ -891,6 +1003,7 @@ export async function recordRefund(params: {
             eq(payments.id, data.paymentId),
           ),
         )
+        .for("update")
         .limit(1);
       if (!payment) {
         throw new NotFoundError("Original payment not found in this organization.");
@@ -973,6 +1086,7 @@ export async function recordRefund(params: {
             eq(sales.id, payment.saleId),
           ),
         )
+        .for("update")
         .limit(1);
 
       if (sale) {
@@ -988,7 +1102,12 @@ export async function recordRefund(params: {
             status: nextSaleStatus,
             updatedAt: now,
           })
-          .where(eq(sales.id, sale.id));
+          .where(
+            and(
+              eq(sales.organizationId, params.organizationId),
+              eq(sales.id, sale.id),
+            ),
+          );
       }
 
       if (data.cancelSubscriptionId) {
@@ -1058,7 +1177,9 @@ export async function listSalesForTenant(params: {
   const offset = (page - 1) * pageSize;
 
   const conditions = [eq(sales.organizationId, params.organizationId)];
-  if (params.status && params.status !== "all") {
+  if (params.status === "due") {
+    conditions.push(inArray(sales.status, ["open", "partially_paid"]));
+  } else if (params.status && params.status !== "all") {
     conditions.push(eq(sales.status, params.status));
   }
 
@@ -1115,7 +1236,7 @@ export async function getSaleDetailForTenant(params: {
     throw new NotFoundError("Sale not found in this organization.");
   }
 
-  const [items, salePayments, saleRefunds] = await Promise.all([
+  const [items, salePayments, saleRefunds, linkedRenewal] = await Promise.all([
     executor
       .select()
       .from(saleItems)
@@ -1145,7 +1266,32 @@ export async function getSaleDetailForTenant(params: {
         ),
       )
       .orderBy(desc(refunds.refundedAt)),
+    executor
+      .select({ subscriptionId: renewalEvents.subscriptionId })
+      .from(renewalEvents)
+      .where(
+        and(
+          eq(renewalEvents.organizationId, params.organizationId),
+          eq(renewalEvents.renewalSaleId, saleRow.sale.id),
+        ),
+      )
+      .limit(1),
   ]);
+
+  let linkedSubscriptionId: string | null = linkedRenewal[0]?.subscriptionId ?? null;
+  if (!linkedSubscriptionId && items[0]) {
+    const [initSub] = await executor
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.organizationId, params.organizationId),
+          eq(subscriptions.initialSaleItemId, items[0].id),
+        ),
+      )
+      .limit(1);
+    linkedSubscriptionId = initSub?.id ?? null;
+  }
 
   return {
     sale: saleRow.sale,
@@ -1153,6 +1299,7 @@ export async function getSaleDetailForTenant(params: {
     items,
     payments: salePayments,
     refunds: saleRefunds,
+    linkedSubscriptionId,
   };
 }
 

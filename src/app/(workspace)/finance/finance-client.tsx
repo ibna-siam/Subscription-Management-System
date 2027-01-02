@@ -1,0 +1,386 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { type FormEvent, useState, useTransition } from "react";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { StatusBadge } from "@/components/ui/status-badge";
+import {
+  adjustAccountBalanceAction,
+  createFinancialAccountAction,
+  recordExpenseAction,
+  transferBetweenAccountsAction,
+  voidExpenseAction,
+} from "@/modules/finance/actions";
+
+export interface FinanceAccountView {
+  id: string;
+  name: string;
+  accountType: string;
+  institutionName: string | null;
+  currency: string;
+  currentBalanceDisplay: string;
+  status: string;
+}
+
+export interface FinanceExpenseView {
+  id: string;
+  expenseNumber: string;
+  description: string;
+  categoryName: string;
+  status: string;
+  currency: string;
+  amountDisplay: string;
+  paidDisplay: string;
+  expenseDate: string;
+}
+
+export function FinanceClient({
+  organizationId,
+  baseCurrency,
+  accounts,
+  categories,
+  expenses,
+  canManageAccounts,
+  canRecordExpense,
+  canTransfer,
+  canVoid,
+}: {
+  organizationId: string;
+  baseCurrency: string;
+  accounts: FinanceAccountView[];
+  categories: Array<{ id: string; name: string }>;
+  expenses: FinanceExpenseView[];
+  canManageAccounts: boolean;
+  canRecordExpense: boolean;
+  canTransfer: boolean;
+  canVoid: boolean;
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [feedback, setFeedback] = useState<{
+    tone: "success" | "error";
+    title: string;
+    detail?: string;
+  } | null>(null);
+
+  // Create Account form state
+  const [accName, setAccName] = useState("");
+  const [accType, setAccType] = useState<"cash" | "bank" | "mfs" | "other">("bank");
+  const [accInst, setAccInst] = useState("");
+  const [accCurrency, setAccCurrency] = useState(baseCurrency);
+  const [accOpening, setAccOpening] = useState("0");
+
+  // Transfer form state
+  const activeAccounts = accounts.filter((a) => a.status === "active");
+  const [fromId, setFromId] = useState(activeAccounts[0]?.id ?? "");
+  const [toId, setToId] = useState(activeAccounts[1]?.id ?? "");
+  const [txAmount, setTxAmount] = useState("");
+  const [txDesc, setTxDesc] = useState("");
+
+  // Expense form state
+  const [expCatId, setExpCatId] = useState(categories[0]?.id ?? "");
+  const [expDesc, setExpDesc] = useState("");
+  const [expCurrency, setExpCurrency] = useState(baseCurrency);
+  const [expAmount, setExpAmount] = useState("");
+  const [expPaid, setExpPaid] = useState("");
+  const [expAccId, setExpAccId] = useState("");
+  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  function handleCreateAccount(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await createFinancialAccountAction({
+        expectedOrganizationId: organizationId,
+        name: accName,
+        accountType: accType,
+        institutionName: accInst || undefined,
+        currency: accCurrency,
+        openingBalanceMajor: accOpening || "0",
+      });
+      if (!res.ok) {
+        setFeedback({ tone: "error", title: "Could not create account", detail: res.error.message });
+        return;
+      }
+      setAccName("");
+      setAccInst("");
+      setAccOpening("0");
+      setFeedback({ tone: "success", title: "Financial account created" });
+      router.refresh();
+    });
+  }
+
+  function handleTransfer(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await transferBetweenAccountsAction({
+        expectedOrganizationId: organizationId,
+        fromAccountId: fromId,
+        toAccountId: toId,
+        amountMajor: txAmount,
+        description: txDesc,
+      });
+      if (!res.ok) {
+        setFeedback({ tone: "error", title: "Transfer failed", detail: res.error.message });
+        return;
+      }
+      setTxAmount("");
+      setTxDesc("");
+      setFeedback({ tone: "success", title: "Internal transfer recorded (excluded from P&L)" });
+      router.refresh();
+    });
+  }
+
+  function handleRecordExpense(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await recordExpenseAction({
+        expectedOrganizationId: organizationId,
+        categoryId: expCatId,
+        financialAccountId: expAccId || undefined,
+        description: expDesc,
+        currency: expCurrency,
+        amountMajor: expAmount,
+        paidMajor: expPaid || "0",
+        expenseDate: expDate,
+      });
+      if (!res.ok) {
+        setFeedback({ tone: "error", title: "Expense failed", detail: res.error.message });
+        return;
+      }
+      setExpDesc("");
+      setExpAmount("");
+      setExpPaid("");
+      setFeedback({ tone: "success", title: `Expense ${res.data.expenseNumber} recorded` });
+      router.refresh();
+    });
+  }
+
+  function handleAdjust(accountId: string, name: string) {
+    const raw = window.prompt(`Enter adjustment amount for "${name}" (positive number):`);
+    if (!raw) return;
+    const reason = window.prompt("Mandatory reason for balance adjustment:");
+    if (!reason?.trim()) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await adjustAccountBalanceAction({
+        expectedOrganizationId: organizationId,
+        accountId,
+        direction: "inflow",
+        amountMajor: raw.trim(),
+        reason: reason.trim(),
+      });
+      if (!res.ok) {
+        setFeedback({ tone: "error", title: "Adjustment failed", detail: res.error.message });
+        return;
+      }
+      setFeedback({ tone: "success", title: "Account balance adjusted" });
+      router.refresh();
+    });
+  }
+
+  function handleVoidExpense(expenseId: string, num: string) {
+    const reason = window.prompt(`Mandatory reason to void expense ${num}:`);
+    if (!reason?.trim()) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await voidExpenseAction({
+        expectedOrganizationId: organizationId,
+        expenseId,
+        reason: reason.trim(),
+      });
+      if (!res.ok) {
+        setFeedback({ tone: "error", title: "Void failed", detail: res.error.message });
+        return;
+      }
+      setFeedback({ tone: "success", title: `Expense ${num} voided & reversed` });
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      {feedback ? (
+        <AlertBanner tone={feedback.tone} title={feedback.title}>
+          {feedback.detail}
+        </AlertBanner>
+      ) : null}
+
+      {/* Cash & Bank Accounts */}
+      <section className="space-y-3">
+        <h2 className="m-0 text-base font-bold">Cash, Bank &amp; MFS Accounts ({accounts.length})</h2>
+        {accounts.length === 0 ? (
+          <div className="surface-card p-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+            No financial accounts added yet. Create a Cash, Bank, or MFS account below to track actual balances.
+          </div>
+        ) : (
+          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Financial accounts">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Institution</th>
+                  <th scope="col">Balance</th>
+                  <th scope="col">Status</th>
+                  {canManageAccounts ? <th scope="col">Action</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((a) => (
+                  <tr key={a.id}>
+                    <th scope="row" className="font-semibold">{a.name}</th>
+                    <td className="text-xs uppercase">{a.accountType}</td>
+                    <td className="text-xs">{a.institutionName ?? "—"}</td>
+                    <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">{a.currentBalanceDisplay}</td>
+                    <td><StatusBadge status={a.status} /></td>
+                    {canManageAccounts ? (
+                      <td>
+                        {a.status === "active" ? (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleAdjust(a.id, a.name)}
+                            className="btn-secondary min-h-8 px-2.5 py-1 text-xs"
+                          >
+                            Adjust
+                          </button>
+                        ) : null}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          {canManageAccounts ? (
+            <form onSubmit={handleCreateAccount} className="surface-card space-y-3 p-4">
+              <h3 className="m-0 text-sm font-bold">Add cash / bank / MFS account</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input required placeholder="Account name" value={accName} onChange={(e) => setAccName(e.target.value)} className="field-input text-xs" />
+                <select value={accType} onChange={(e) => setAccType(e.target.value as "cash" | "bank" | "mfs" | "other")} className="field-input text-xs">
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank account</option>
+                  <option value="mfs">MFS (bKash / Nagad / etc.)</option>
+                  <option value="other">Other</option>
+                </select>
+                <input placeholder="Institution (optional)" value={accInst} onChange={(e) => setAccInst(e.target.value)} className="field-input text-xs" />
+                <input maxLength={3} placeholder="Currency" value={accCurrency} onChange={(e) => setAccCurrency(e.target.value.toUpperCase())} className="field-input font-mono text-xs" />
+                <input inputMode="decimal" placeholder="Opening balance" value={accOpening} onChange={(e) => setAccOpening(e.target.value)} className="field-input font-mono text-xs" />
+                <button type="submit" disabled={isPending} className="btn-primary text-xs">
+                  {isPending ? "Saving..." : "Create account"}
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {canTransfer && activeAccounts.length >= 2 ? (
+            <form onSubmit={handleTransfer} className="surface-card space-y-3 p-4">
+              <h3 className="m-0 text-sm font-bold">Internal transfer (excluded from P&amp;L)</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <select required value={fromId} onChange={(e) => setFromId(e.target.value)} className="field-input text-xs">
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>From: {a.name} ({a.currency})</option>
+                  ))}
+                </select>
+                <select required value={toId} onChange={(e) => setToId(e.target.value)} className="field-input text-xs">
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>To: {a.name} ({a.currency})</option>
+                  ))}
+                </select>
+                <input required inputMode="decimal" placeholder="Amount" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="field-input font-mono text-xs" />
+                <input required placeholder="Description" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} className="field-input text-xs" />
+                <button type="submit" disabled={isPending} className="btn-secondary text-xs sm:col-span-2">
+                  {isPending ? "Transferring..." : "Record transfer"}
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Operating Expenses */}
+      <section className="space-y-3">
+        <h2 className="m-0 text-base font-bold">Operating Expenses ({expenses.length})</h2>
+        {canRecordExpense ? (
+          <form onSubmit={handleRecordExpense} className="surface-card grid gap-3 p-4 sm:grid-cols-6">
+            <select value={expCatId} onChange={(e) => setExpCatId(e.target.value)} className="field-input text-xs sm:col-span-2">
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <input required placeholder="Description" value={expDesc} onChange={(e) => setExpDesc(e.target.value)} className="field-input text-xs sm:col-span-2" />
+            <input maxLength={3} placeholder="Currency" value={expCurrency} onChange={(e) => setExpCurrency(e.target.value.toUpperCase())} className="field-input font-mono text-xs" />
+            <input required type="date" value={expDate} onChange={(e) => setExpDate(e.target.value)} className="field-input text-xs" />
+            <input required inputMode="decimal" placeholder="Amount" value={expAmount} onChange={(e) => setExpAmount(e.target.value)} className="field-input font-mono text-xs" />
+            <input inputMode="decimal" placeholder="Paid now (0 = unpaid)" value={expPaid} onChange={(e) => setExpPaid(e.target.value)} className="field-input font-mono text-xs" />
+            <select value={expAccId} onChange={(e) => setExpAccId(e.target.value)} className="field-input text-xs sm:col-span-2">
+              <option value="">No account selected (unallocated)</option>
+              {activeAccounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+              ))}
+            </select>
+            <button type="submit" disabled={isPending} className="btn-primary text-xs sm:col-span-2">
+              {isPending ? "Recording..." : "Record expense"}
+            </button>
+          </form>
+        ) : null}
+
+        {expenses.length === 0 ? (
+          <div className="surface-card p-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+            No operating expenses recorded for this period.
+          </div>
+        ) : (
+          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Operating expenses">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Expense #</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Paid</th>
+                  <th scope="col">Status</th>
+                  {canVoid ? <th scope="col">Action</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {expenses.map((e) => (
+                  <tr key={e.id}>
+                    <th scope="row" className="font-mono text-xs">{e.expenseNumber}</th>
+                    <td className="font-mono text-xs tabular-nums">{e.expenseDate}</td>
+                    <td className="text-xs">{e.categoryName}</td>
+                    <td className="text-xs">{e.description}</td>
+                    <td className="whitespace-nowrap font-mono text-xs font-semibold tabular-nums">{e.amountDisplay}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{e.paidDisplay}</td>
+                    <td><StatusBadge status={e.status} /></td>
+                    {canVoid ? (
+                      <td>
+                        {e.status !== "voided" ? (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleVoidExpense(e.id, e.expenseNumber)}
+                            className="btn-danger min-h-8 px-2.5 py-1 text-xs"
+                          >
+                            Void
+                          </button>
+                        ) : null}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

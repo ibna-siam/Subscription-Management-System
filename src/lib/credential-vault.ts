@@ -1,14 +1,5 @@
 import crypto from "node:crypto";
-import { AppError, ValidationError } from "@/lib/errors";
-
-function configError(message: string): AppError {
-  return new AppError({
-    message,
-    code: "CONFIGURATION_ERROR",
-    statusCode: 500,
-    exposeMessage: true,
-  });
-}
+import { ConfigurationError, ValidationError } from "@/lib/errors";
 
 const ENVELOPE_PREFIX = "v1";
 const IV_BYTES = 12;
@@ -17,7 +8,7 @@ const KEY_BYTES = 32;
 function resolveEncryptionKey(overrideKey?: string): Buffer {
   const raw = (overrideKey ?? process.env.RESOURCE_ENCRYPTION_KEY ?? "").trim();
   if (!raw) {
-    throw configError(
+    throw new ConfigurationError(
       "RESOURCE_ENCRYPTION_KEY is not configured. Refusing to store or decrypt credentials in plaintext.",
     );
   }
@@ -30,7 +21,7 @@ function resolveEncryptionKey(overrideKey?: string): Buffer {
   }
 
   if (key.length !== KEY_BYTES) {
-    throw configError(
+    throw new ConfigurationError(
       "RESOURCE_ENCRYPTION_KEY must decode to exactly 32 bytes (256-bit AES key).",
     );
   }

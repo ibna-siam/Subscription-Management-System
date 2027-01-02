@@ -9,7 +9,7 @@ import { hasRolePermission } from "@/modules/rbac/permissions";
 import { NotificationSettingsClient } from "./notification-settings-client";
 
 export const metadata: Metadata = {
-  title: "Reminder Settings",
+  title: "Admin Alert Settings",
 };
 
 export default async function NotificationSettingsPage() {
@@ -32,16 +32,18 @@ export default async function NotificationSettingsPage() {
     offsetDays: s.offsetDays,
     emailEnabled: s.emailEnabled,
     telegramEnabled: s.telegramEnabled,
+    staffAlertEmail: s.staffAlertEmail ?? "",
+    staffTelegramChatId: s.staffTelegramChatId ?? "",
   }));
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="m-0 text-2xl font-semibold">Reminder settings</h1>
+          <h1 className="m-0 text-2xl font-semibold">Admin alert settings</h1>
           <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-            Configure all eight reminder and transactional notification events
-            per channel.
+            Configure internal staff notifications for renewals, expiries, and
+            payments. Automated customer messaging is disabled.
           </p>
         </div>
         <Link href="/notifications" className="btn-secondary text-sm">

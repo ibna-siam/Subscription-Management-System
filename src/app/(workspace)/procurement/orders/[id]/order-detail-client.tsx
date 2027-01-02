@@ -48,6 +48,7 @@ export function OrderDetailClient({
   canPay: boolean;
 }) {
   const router = useRouter();
+  const [receiveQtyByItem, setReceiveQtyByItem] = useState<Record<string, string>>({});
   const [amountMajor, setAmountMajor] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "bank_transfer" | "mfs" | "card" | "other"
@@ -182,15 +183,41 @@ export function OrderDetailClient({
                     </td>
                     <td>
                       {remaining > 0 && canReceive && po.status !== "canceled" ? (
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handleReceive(it.id, remaining)}
-                          className="btn-secondary px-2.5 py-1 text-xs"
-                          style={{ minBlockSize: "2rem" }}
-                        >
-                          Receive ({remaining})
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={1}
+                            max={remaining}
+                            aria-label={`Quantity to receive for ${it.description}`}
+                            value={receiveQtyByItem[it.id] ?? String(remaining)}
+                            onChange={(e) =>
+                              setReceiveQtyByItem((prev) => ({
+                                ...prev,
+                                [it.id]: e.target.value,
+                              }))
+                            }
+                            className="field-input w-16 px-2 py-1 text-xs tabular-nums"
+                            style={{ minBlockSize: "2rem" }}
+                          />
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => {
+                              const parsedQty = Math.min(
+                                remaining,
+                                Math.max(
+                                  1,
+                                  Number(receiveQtyByItem[it.id] ?? remaining) || remaining,
+                                ),
+                              );
+                              handleReceive(it.id, parsedQty);
+                            }}
+                            className="btn-secondary px-2.5 py-1 text-xs"
+                            style={{ minBlockSize: "2rem" }}
+                          >
+                            {isPending ? "Receiving..." : "Receive"}
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-xs" style={{ color: "var(--text-muted)" }}>
                           Complete

@@ -3,7 +3,6 @@ import {
   getOptionalSessionContext,
   resolveTenantContextFromSession,
 } from "@/modules/organizations/context";
-import { listUserOrganizations } from "@/modules/organizations/service";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +17,8 @@ export default async function HomePage() {
       await resolveTenantContextFromSession(sessionCtx);
       redirect("/dashboard");
     } catch {
-      // Stale or revoked activeOrganizationId falls through to membership check
+      // Stale or revoked activeOrganizationId falls through to onboarding
     }
-  }
-
-  const memberships = await listUserOrganizations(sessionCtx.user.id);
-  if (memberships.length === 0) {
-    redirect("/onboarding");
   }
 
   redirect("/onboarding");

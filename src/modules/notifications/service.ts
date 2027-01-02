@@ -10,7 +10,7 @@ import {
   type NotificationStatus,
   type OrganizationRole,
 } from "@/db/schema";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError, ConflictError } from "@/lib/errors";
 import { recordActivity } from "@/modules/activity-logs/service";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 import {
@@ -170,6 +170,11 @@ export async function requeueNotificationForTenant(params: {
 
     if (!existing) {
       throw new NotFoundError("Notification record not found in this organization.");
+    }
+    if (existing.status === "sent" || existing.status === "delivered") {
+      throw new ConflictError(
+        "Already sent or delivered notifications cannot be requeued.",
+      );
     }
 
     const [updated] = await tx

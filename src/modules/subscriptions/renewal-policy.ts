@@ -128,7 +128,12 @@ export function calculateNextSubscriptionPeriod(params: {
     appliedRule = "initial_activation";
   }
 
-  const anchorDay = params.billingAnchorDay ?? startsAt.getUTCDate();
+  const anchorDay =
+    appliedRule === "expired_reactivation" ||
+    appliedRule === "grace_payment_date_reset" ||
+    appliedRule === "initial_activation"
+      ? startsAt.getUTCDate()
+      : (params.billingAnchorDay ?? startsAt.getUTCDate());
   const endsAt = addBillingDuration({
     start: startsAt,
     interval: params.interval,

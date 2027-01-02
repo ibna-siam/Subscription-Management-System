@@ -459,6 +459,11 @@ export async function allocateSeatToSubscription(params: {
           "Cannot allocate a resource to a canceled subscription.",
         );
       }
+      if (sub.productId !== account.productId) {
+        throw new ValidationError(
+          "Selected subscription belongs to a different product than this digital account.",
+        );
+      }
 
       const [allocation] = await tx
         .insert(resourceAllocations)
@@ -654,10 +659,20 @@ export async function listAllocationHistoryForTenant(params: {
 export async function listAllocatableSubscriptionsForTenant(params: {
   organizationId: string;
   actorRole: OrganizationRole;
+  productId?: string;
   executor?: DbExecutor;
 }) {
   assertRolePermission(params.actorRole, { resources: ["read"] });
   const executor = params.executor ?? getDb();
+
+  const conditions = [
+    eq(subscriptions.organizationId, params.organizationId),
+    sql`${subscriptions.status} IN ('active', 'past_due', 'paused')`,
+    isNull(subscriptions.canceledAt),
+  ];
+  if (params.productId) {
+    conditions.push(eq(subscriptions.productId, params.productId));
+  }
 
   return executor
     .select({
@@ -671,13 +686,7 @@ export async function listAllocatableSubscriptionsForTenant(params: {
     .innerJoin(customers, eq(customers.id, subscriptions.customerId))
     .innerJoin(products, eq(products.id, subscriptions.productId))
     .innerJoin(plans, eq(plans.id, subscriptions.planId))
-    .where(
-      and(
-        eq(subscriptions.organizationId, params.organizationId),
-        sql`${subscriptions.status} IN ('active', 'pending_payment', 'past_due', 'paused')`,
-        isNull(subscriptions.canceledAt),
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(desc(subscriptions.createdAt))
     .limit(100);
 }

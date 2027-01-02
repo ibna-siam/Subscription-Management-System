@@ -1,30 +1,23 @@
 import crypto from "node:crypto";
-import { and, count, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { type DbExecutor, getDb, withTransaction } from "@/db/client";
 import {
-  exchangeRates,
-  invitation,
   member,
   organization,
   type OrganizationRole,
   session,
 } from "@/db/schema";
-import { isEmailDeliveryConfigured } from "@/lib/env";
 import {
   ConflictError,
   ForbiddenError,
   ValidationError,
 } from "@/lib/errors";
 import { isValidTimezone } from "@/lib/timezones";
-import {
-  listActivityLogsForTenant,
-  recordActivity,
-} from "@/modules/activity-logs/service";
+import { recordActivity } from "@/modules/activity-logs/service";
 import { getCurrencyMetadata } from "@/modules/currency";
 import {
   assertRolePermission,
-  hasRolePermission,
   isOrganizationRole,
 } from "@/modules/rbac/permissions";
 import type { TenantContext } from "./context";
@@ -436,59 +429,4 @@ export async function updateOrganizationSettings(params: {
 
     return updated!;
   });
-}
-
-export async function getFoundationDashboardSummary(
-  ctx: TenantContext,
-  executor: DbExecutor = getDb(),
-) {
-  const now = new Date();
-
-  const [memberCountRow] = await executor
-    .select({ value: count() })
-    .from(member)
-    .where(eq(member.organizationId, ctx.organization.id));
-
-  const [pendingInvitesRow] = await executor
-    .select({ value: count() })
-    .from(invitation)
-    .where(
-      and(
-        eq(invitation.organizationId, ctx.organization.id),
-        eq(invitation.status, "pending"),
-        gt(invitation.expiresAt, now),
-      ),
-    );
-
-  const [fxCountRow] = await executor
-    .select({ value: count() })
-    .from(exchangeRates)
-    .where(eq(exchangeRates.organizationId, ctx.organization.id));
-
-  const canReadAudit = hasRolePermission(ctx.membership.role, {
-    activity_logs: ["read"],
-  });
-
-  const recentAudit = canReadAudit
-    ? (
-        await listActivityLogsForTenant({
-          organizationId: ctx.organization.id,
-          actorRole: ctx.membership.role,
-          rawFilters: { page: 1, pageSize: 6 },
-          executor,
-        })
-      ).items
-    : [];
-
-  return {
-    organization: ctx.organization,
-    actorRole: ctx.membership.role,
-    memberCount: Number(memberCountRow?.value ?? 0),
-    pendingInvitationCount: Number(pendingInvitesRow?.value ?? 0),
-    exchangeRateCount: Number(fxCountRow?.value ?? 0),
-    baseCurrencyLocked: isBaseCurrencyLocked(ctx.organization),
-    emailConfigured: isEmailDeliveryConfigured(),
-    canReadAudit,
-    recentAudit,
-  };
 }

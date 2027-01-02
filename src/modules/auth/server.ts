@@ -244,8 +244,4 @@ export function getAuth() {
   return cachedAuth;
 }
 
-export function __resetAuthSingletonForTests(): void {
-  cachedAuth = null;
-}
-
 export type AuthInstance = ReturnType<typeof createAuthInstance>;

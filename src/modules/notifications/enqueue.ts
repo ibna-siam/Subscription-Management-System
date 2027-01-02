@@ -13,8 +13,13 @@ import {
 } from "./templates";
 
 /**
- * Enqueues email/telegram notifications inside the caller's ACID transaction
- * if enabled by organization settings and recipient opt-in.
+ * ADMIN-ONLY NOTIFICATION PIPELINE:
+ * Enqueues internal email/telegram alerts inside the caller's ACID transaction
+ * strictly for configured organization administrators/staff (`staffAlertEmail`
+ * and `staffTelegramChatId`).
+ *
+ * Automated customer-facing notifications are intentionally DISABLED.
+ * Customer email addresses and Telegram chat IDs are NEVER used as recipients.
  */
 export async function enqueueDomainEventNotifications(
   params: {
@@ -45,11 +50,24 @@ export async function enqueueDomainEventNotifications(
 
   const emailEnabled = setting ? setting.emailEnabled : true;
   const telegramEnabled = setting ? setting.telegramEnabled : false;
+  const adminEmail = setting?.staffAlertEmail?.trim() || null;
+  const adminTelegramChatId = setting?.staffTelegramChatId?.trim() || null;
+
+  // Hard stop: if no internal staff/admin recipient is configured, do NOT enqueue.
+  // Never fall back to customer contact details.
+  const canSendAdminEmail = emailEnabled && Boolean(adminEmail);
+  const canSendAdminTelegram = telegramEnabled && Boolean(adminTelegramChatId);
+  if (!canSendAdminEmail && !canSendAdminTelegram) return 0;
+
   const subjectTpl = setting?.subjectTemplate || meta.defaultSubject;
   const bodyTpl = setting?.bodyTemplate || meta.defaultBody;
 
+  // Read only customer display name for internal admin alert context (never email/chatId).
   const [customer] = await tx
-    .select()
+    .select({
+      id: customers.id,
+      displayName: customers.displayName,
+    })
     .from(customers)
     .where(
       and(
@@ -78,7 +96,7 @@ export async function enqueueDomainEventNotifications(
 
   let enqueued = 0;
 
-  if (emailEnabled && customer.email && customer.emailOptIn) {
+  if (canSendAdminEmail && adminEmail) {
     const html = buildResponsiveEmailHtml({
       orgName: params.organizationName,
       heading: renderedSubject,
@@ -91,18 +109,18 @@ export async function enqueueDomainEventNotifications(
         subscriptionId: params.subscriptionId ?? null,
         eventType: params.eventType,
         channel: "email",
-        recipient: customer.email,
+        recipient: adminEmail,
         subject: renderedSubject,
         bodyText: renderedBody,
         bodyHtml: html,
-        idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:email`,
+        idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:admin:email`,
       },
       tx,
     );
     if (inserted) enqueued += 1;
   }
 
-  if (telegramEnabled && customer.telegramChatId && customer.telegramOptIn) {
+  if (canSendAdminTelegram && adminTelegramChatId) {
     const inserted = await enqueueNotificationOutbox(
       {
         organizationId: params.organizationId,
@@ -110,11 +128,11 @@ export async function enqueueDomainEventNotifications(
         subscriptionId: params.subscriptionId ?? null,
         eventType: params.eventType,
         channel: "telegram",
-        recipient: customer.telegramChatId,
+        recipient: adminTelegramChatId,
         subject: null,
         bodyText: `${renderedSubject}\n\n${renderedBody}`,
         bodyHtml: null,
-        idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:telegram`,
+        idempotencyKey: `${params.organizationId}:${params.eventType}:${params.bucketKey}:admin:telegram`,
       },
       tx,
     );

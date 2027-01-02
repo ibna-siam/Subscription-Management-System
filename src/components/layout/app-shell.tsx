@@ -7,6 +7,7 @@ import {
   Boxes,
   CalendarClock,
   CalendarDays,
+  ChevronDown,
   CreditCard,
   FileClock,
   KeyRound,
@@ -16,6 +17,7 @@ import {
   Menu,
   Package,
   PlugZap,
+  Plus,
   ReceiptText,
   RefreshCw,
   RotateCcw,
@@ -52,12 +54,14 @@ interface NavItem {
 
 interface NavGroup {
   title: string;
+  defaultOpen?: boolean;
   items: ReadonlyArray<NavItem>;
 }
 
 const NAV_GROUPS: ReadonlyArray<NavGroup> = [
   {
     title: "Overview",
+    defaultOpen: true,
     items: [
       {
         href: "/dashboard",
@@ -66,21 +70,16 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         visible: () => true,
       },
       {
-        href: "/reports",
-        label: "Reports",
-        icon: BarChart3,
-        visible: (role) => hasRolePermission(role, { reports: ["read"] }),
-      },
-      {
-        href: "/analytics",
-        label: "Analytics & Profit",
-        icon: TrendingUp,
-        visible: (role) => hasRolePermission(role, { reports: ["read"] }),
+        href: "/renewals",
+        label: "Renewal Queue",
+        icon: CalendarClock,
+        visible: (role) => hasRolePermission(role, { renewals: ["read"] }),
       },
     ],
   },
   {
-    title: "Operations",
+    title: "Sales & Customers",
+    defaultOpen: true,
     items: [
       {
         href: "/customers",
@@ -89,83 +88,14 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         visible: (role) => hasRolePermission(role, { customers: ["read"] }),
       },
       {
-        href: "/products",
-        label: "Products",
-        icon: Package,
-        visible: (role) => hasRolePermission(role, { products: ["read"] }),
+        href: "/sales/new",
+        label: "Create Sale",
+        icon: Plus,
+        visible: (role) => hasRolePermission(role, { sales: ["create"] }),
       },
-      {
-        href: "/plans",
-        label: "Plans",
-        icon: Tags,
-        visible: (role) => hasRolePermission(role, { products: ["read"] }),
-      },
-      {
-        href: "/subscriptions",
-        label: "Subscriptions",
-        icon: RefreshCw,
-        visible: (role) => hasRolePermission(role, { subscriptions: ["read"] }),
-      },
-      {
-        href: "/renewals",
-        label: "Renewal Queue",
-        icon: CalendarClock,
-        visible: (role) => hasRolePermission(role, { renewals: ["read"] }),
-      },
-      {
-        href: "/renewals/calendar",
-        label: "Renewal Calendar",
-        icon: CalendarDays,
-        visible: (role) => hasRolePermission(role, { renewals: ["read"] }),
-      },
-    ],
-  },
-  {
-    title: "Resources",
-    items: [
-      {
-        href: "/resources/accounts",
-        label: "Digital Accounts",
-        icon: KeyRound,
-        visible: (role) => hasRolePermission(role, { resources: ["read"] }),
-      },
-      {
-        href: "/resources/allocations",
-        label: "Allocation History",
-        icon: RefreshCw,
-        visible: (role) => hasRolePermission(role, { resources: ["read"] }),
-      },
-      {
-        href: "/inventory",
-        label: "Physical Inventory",
-        icon: Boxes,
-        visible: (role) => hasRolePermission(role, { inventory: ["read"] }),
-      },
-    ],
-  },
-  {
-    title: "Procurement",
-    items: [
-      {
-        href: "/procurement/suppliers",
-        label: "Suppliers",
-        icon: Truck,
-        visible: (role) => hasRolePermission(role, { procurement: ["read"] }),
-      },
-      {
-        href: "/procurement/orders",
-        label: "Purchase Orders",
-        icon: ShoppingCart,
-        visible: (role) => hasRolePermission(role, { procurement: ["read"] }),
-      },
-    ],
-  },
-  {
-    title: "Finance",
-    items: [
       {
         href: "/sales",
-        label: "Sales",
+        label: "Sales History",
         icon: ReceiptText,
         visible: (role) => hasRolePermission(role, { sales: ["read"] }),
       },
@@ -181,33 +111,99 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         icon: RotateCcw,
         visible: (role) => hasRolePermission(role, { payments: ["read"] }),
       },
-      {
-        href: "/exchange-rates",
-        label: "Exchange Rates",
-        icon: ArrowLeftRight,
-        visible: (role) => hasRolePermission(role, { organization: ["read"] }),
-      },
     ],
   },
   {
-    title: "Notifications",
+    title: "Subscriptions",
+    defaultOpen: true,
     items: [
       {
-        href: "/notifications",
-        label: "Delivery History",
-        icon: Bell,
-        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
+        href: "/subscriptions",
+        label: "All Subscriptions",
+        icon: RefreshCw,
+        visible: (role) => hasRolePermission(role, { subscriptions: ["read"] }),
       },
       {
-        href: "/notifications/settings",
-        label: "Reminder Settings",
-        icon: Settings,
-        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
+        href: "/renewals/calendar",
+        label: "Renewal Calendar",
+        icon: CalendarDays,
+        visible: (role) => hasRolePermission(role, { renewals: ["read"] }),
+      },
+      {
+        href: "/resources/accounts",
+        label: "Digital Accounts",
+        icon: KeyRound,
+        visible: (role) => hasRolePermission(role, { resources: ["read"] }),
+      },
+      {
+        href: "/resources/allocations",
+        label: "Allocation History",
+        icon: RefreshCw,
+        visible: (role) => hasRolePermission(role, { resources: ["read"] }),
       },
     ],
   },
   {
-    title: "Governance",
+    title: "Products & Inventory",
+    defaultOpen: true,
+    items: [
+      {
+        href: "/products",
+        label: "Products",
+        icon: Package,
+        visible: (role) => hasRolePermission(role, { products: ["read"] }),
+      },
+      {
+        href: "/plans",
+        label: "Plans",
+        icon: Tags,
+        visible: (role) => hasRolePermission(role, { products: ["read"] }),
+      },
+      {
+        href: "/inventory",
+        label: "Physical Inventory",
+        icon: Boxes,
+        visible: (role) => hasRolePermission(role, { inventory: ["read"] }),
+      },
+      {
+        href: "/procurement/suppliers",
+        label: "Suppliers",
+        icon: Truck,
+        visible: (role) => hasRolePermission(role, { procurement: ["read"] }),
+      },
+      {
+        href: "/procurement/orders",
+        label: "Purchase Orders",
+        icon: ShoppingCart,
+        visible: (role) => hasRolePermission(role, { procurement: ["read"] }),
+      },
+    ],
+  },
+  {
+    title: "Reports",
+    items: [
+      {
+        href: "/finance",
+        label: "Finance & Accounting",
+        icon: CreditCard,
+        visible: (role) => hasRolePermission(role, { finance: ["read"] }),
+      },
+      {
+        href: "/analytics",
+        label: "Analytics & Profit",
+        icon: TrendingUp,
+        visible: (role) => hasRolePermission(role, { reports: ["read"] }),
+      },
+      {
+        href: "/reports",
+        label: "Financial Reports",
+        icon: BarChart3,
+        visible: (role) => hasRolePermission(role, { reports: ["read"] }),
+      },
+    ],
+  },
+  {
+    title: "Settings & Admin",
     items: [
       {
         href: "/staff",
@@ -228,18 +224,36 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         visible: (role) => hasRolePermission(role, { members: ["read"] }),
       },
       {
+        href: "/settings/integrations",
+        label: "Integrations (BYOK)",
+        icon: PlugZap,
+        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
+      },
+      {
+        href: "/notifications/settings",
+        label: "Admin Alert Settings",
+        icon: Settings,
+        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
+      },
+      {
+        href: "/notifications",
+        label: "Delivery History",
+        icon: Bell,
+        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
+      },
+      {
+        href: "/exchange-rates",
+        label: "Exchange Rates",
+        icon: ArrowLeftRight,
+        visible: (role) => hasRolePermission(role, { organization: ["read"] }),
+      },
+      {
         href: "/settings",
         label: "Org Settings",
         icon: Settings,
         visible: (role) =>
           hasRolePermission(role, { settings: ["read"] }) ||
           hasRolePermission(role, { organization: ["update"] }),
-      },
-      {
-        href: "/settings/integrations",
-        label: "Integrations (BYOK)",
-        icon: PlugZap,
-        visible: (role) => hasRolePermission(role, { settings: ["read"] }),
       },
       {
         href: "/activity-logs",
@@ -250,6 +264,21 @@ const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     ],
   },
 ];
+
+function isNavItemActive(pathname: string, href: string): boolean {
+  if (pathname === href) return true;
+  if (
+    href === "/dashboard" ||
+    href === "/renewals" ||
+    href === "/notifications"
+  ) {
+    return false;
+  }
+  if (href === "/sales") {
+    return pathname.startsWith("/sales/") && pathname !== "/sales/new";
+  }
+  return pathname.startsWith(`${href}/`);
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -277,6 +306,19 @@ export function AppShell({
   const [signingOut, setSigningOut] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [emailBannerDismissed, setEmailBannerDismissed] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const g of NAV_GROUPS) {
+      initial[g.title] = Boolean(
+        g.defaultOpen || g.items.some((it) => isNavItemActive(pathname, it.href)),
+      );
+    }
+    return initial;
+  });
+
+  function toggleGroup(title: string) {
+    setOpenGroups((prev) => ({ ...prev, [title]: !prev[title] }));
+  }
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -284,6 +326,8 @@ export function AppShell({
       await authClient.signOut();
       router.push("/login");
       router.refresh();
+    } catch {
+      router.push("/login");
     } finally {
       setSigningOut(false);
     }
@@ -296,7 +340,7 @@ export function AppShell({
       router.push("/customers");
       return;
     }
-    router.push(`/customers?q=${encodeURIComponent(q)}`);
+    router.push(`/customers?search=${encodeURIComponent(q)}`);
   }
 
   const canReadNotifications = hasRolePermission(activeOrg.role, {
@@ -352,7 +396,7 @@ export function AppShell({
       <aside
         id="workspace-sidebar"
         className={`${mobileOpen ? "flex" : "hidden"
-          } sidebar-scroll w-full shrink-0 flex-col justify-between p-3.5 lg:sticky lg:top-3 lg:flex lg:h-[calc(100dvh-1.5rem)] lg:w-60 lg:overflow-y-auto lg:rounded-2xl`}
+          } sidebar-scroll w-full shrink-0 flex-col justify-between p-4 lg:sticky lg:top-3 lg:flex lg:h-[calc(100dvh-1.5rem)] lg:w-[17rem] lg:overflow-y-auto lg:rounded-2xl`}
         style={{
           backgroundColor: "var(--bg-sidebar)",
           border: "1px solid var(--border-subtle)",
@@ -387,59 +431,69 @@ export function AppShell({
             organizations={organizations}
           />
 
-          <nav aria-label="Primary" className="space-y-3">
+          <nav aria-label="Primary" className="space-y-2">
             {NAV_GROUPS.map((group) => {
               const items = group.items.filter((it) => it.visible(activeOrg.role));
               if (items.length === 0) return null;
+              const groupHasActive = items.some((it) =>
+                isNavItemActive(pathname, it.href),
+              );
+              const isOpen = groupHasActive || Boolean(openGroups[group.title]);
+              const listId = `nav-group-${group.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
               return (
                 <div key={group.title}>
-                  <p
-                    className="m-0 mb-1 px-2.5 text-[11px] font-semibold tracking-wide"
-                    style={{ color: "var(--text-muted)" }}
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={listId}
+                    onClick={() => toggleGroup(group.title)}
+                    className="mb-1 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold tracking-wide transition-colors hover:bg-[var(--bg-subtle)]"
+                    style={{ color: "var(--text-secondary)" }}
                   >
-                    {group.title}
-                  </p>
-                  <ul className="m-0 list-none space-y-0.5 p-0" role="list">
-                    {items.map((item) => {
-                      const Icon = item.icon;
-                      const isActive =
-                        pathname === item.href ||
-                        (item.href !== "/dashboard" &&
-                          item.href !== "/renewals" &&
-                          item.href !== "/notifications" &&
-                          pathname.startsWith(`${item.href}/`));
-                      return (
-                        <li key={item.href}>
-                          <Link
-                            href={item.href}
-                            aria-current={isActive ? "page" : undefined}
-                            onClick={() => setMobileOpen(false)}
-                            className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-sm font-medium no-underline transition-colors"
-                            style={{
-                              backgroundColor: isActive
-                                ? "var(--accent-blue-soft)"
-                                : "transparent",
-                              color: isActive
-                                ? "var(--accent-blue)"
-                                : "var(--text-secondary)",
-                              fontWeight: isActive ? 600 : 500,
-                            }}
-                          >
-                            <Icon
-                              className="h-4 w-4 shrink-0"
+                    <span>{group.title}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {isOpen ? (
+                    <ul id={listId} className="m-0 list-none space-y-0.5 p-0" role="list">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = isNavItemActive(pathname, item.href);
+                        return (
+                          <li key={item.href}>
+                            <Link
+                              href={item.href}
+                              aria-current={isActive ? "page" : undefined}
+                              onClick={() => setMobileOpen(false)}
+                              className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-sm font-medium no-underline transition-colors"
                               style={{
+                                backgroundColor: isActive
+                                  ? "var(--accent-blue-soft)"
+                                  : "transparent",
                                 color: isActive
                                   ? "var(--accent-blue)"
-                                  : "var(--text-muted)",
+                                  : "var(--text-secondary)",
+                                fontWeight: isActive ? 600 : 500,
                               }}
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">{item.label}</span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                            >
+                              <Icon
+                                className="h-4 w-4 shrink-0"
+                                style={{
+                                  color: isActive
+                                    ? "var(--accent-blue)"
+                                    : "var(--text-muted)",
+                                }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
                 </div>
               );
             })}

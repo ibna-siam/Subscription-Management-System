@@ -53,13 +53,15 @@ export default async function AnalyticsPage() {
                 <tr>
                   <th scope="col">Currency</th>
                   <th scope="col">Gross sales</th>
-                  <th scope="col">Cash collected</th>
+                  <th scope="col">Discounts</th>
+                  <th scope="col">After discounts</th>
+                  <th scope="col">Collected cash</th>
                   <th scope="col">Refunds</th>
                   <th scope="col">Net collected</th>
                   <th scope="col">Receivables</th>
-                  <th scope="col">PO cost</th>
+                  <th scope="col">Procurement (PO)</th>
                   <th scope="col">Payables</th>
-                  <th scope="col">Cash margin</th>
+                  <th scope="col">Op. cash margin</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,6 +71,12 @@ export default async function AnalyticsPage() {
                       {row.currency}
                     </th>
                     <td className="whitespace-nowrap font-mono text-xs tabular-nums">
+                      {formatMoneyDisplay(row.grossSalesBeforeDiscountsMinor, row.currency)}
+                    </td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">
+                      {formatMoneyDisplay(row.discountsMinor, row.currency)}
+                    </td>
+                    <td className="whitespace-nowrap font-mono text-xs font-semibold tabular-nums">
                       {formatMoneyDisplay(row.grossSalesMinor, row.currency)}
                     </td>
                     <td className="whitespace-nowrap font-mono text-xs tabular-nums">
@@ -104,6 +112,7 @@ export default async function AnalyticsPage() {
                               className="ml-1.5 font-normal"
                               style={{ color: "var(--text-muted)" }}
                             >
+                              {" "}
                               ({(row.marginBasisPoints / 100).toFixed(2)}%)
                             </span>
                           ) : null}

@@ -41,7 +41,3 @@ export function assertRateLimit(options: {
   recent.push(now);
   buckets.set(options.key, { timestamps: recent });
 }
-
-export function resetRateLimiters(): void {
-  buckets.clear();
-}

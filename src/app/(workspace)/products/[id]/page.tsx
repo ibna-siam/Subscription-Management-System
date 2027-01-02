@@ -9,6 +9,7 @@ import {
 import { formatMoneyDisplay } from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
+import { ProductDetailActions } from "./product-detail-client";
 
 export const metadata: Metadata = {
   title: "Product Details",
@@ -37,6 +38,10 @@ export default async function ProductDetailPage({
   }
 
   const { product, plans } = detail;
+  const isPhysical = product.productType === "physical_membership" || product.fulfillmentMode === "physical_access";
+  const canCreateSale = hasRolePermission(ctx.membership.role, { sales: ["create"] });
+  const canReadInventory = hasRolePermission(ctx.membership.role, { inventory: ["read"] });
+  const canReadResources = hasRolePermission(ctx.membership.role, { resources: ["read"] });
 
   return (
     <div className="space-y-6">
@@ -51,8 +56,40 @@ export default async function ProductDetailPage({
             {product.productType.replace(/_/g, " ")}
           </p>
         </div>
-        <StatusBadge status={product.isActive ? "active" : "archived"} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isPhysical && canReadInventory ? (
+            <Link href="/inventory" className="btn-secondary text-xs">
+              View physical inventory
+            </Link>
+          ) : null}
+          {!isPhysical && canReadResources ? (
+            <Link href="/resources/accounts" className="btn-secondary text-xs">
+              View digital accounts
+            </Link>
+          ) : null}
+          {canCreateSale && product.isActive ? (
+            <Link href={`/sales/new?productId=${product.id}`} className="btn-primary text-xs">
+              Create sale
+            </Link>
+          ) : null}
+          <StatusBadge status={product.isActive ? "active" : "archived"} />
+        </div>
       </div>
+
+      <ProductDetailActions
+        organizationId={ctx.organization.id}
+        product={{
+          id: product.id,
+          name: product.name,
+          description: product.description ?? "",
+          productType: product.productType,
+          fulfillmentMode: product.fulfillmentMode,
+          upstreamProviderName: product.upstreamProviderName ?? "",
+          isActive: product.isActive,
+        }}
+        canUpdate={hasRolePermission(ctx.membership.role, { products: ["update"] })}
+        canArchive={hasRolePermission(ctx.membership.role, { products: ["archive"] })}
+      />
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">

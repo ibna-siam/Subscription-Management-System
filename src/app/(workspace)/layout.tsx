@@ -27,13 +27,16 @@ export default async function WorkspaceLayout({
   }
 
   let tenantCtx;
+  let memberships;
   try {
-    tenantCtx = await resolveTenantContextFromSession(sessionCtx);
+    [tenantCtx, memberships] = await Promise.all([
+      resolveTenantContextFromSession(sessionCtx),
+      listUserOrganizations(sessionCtx.user.id),
+    ]);
   } catch {
     redirect("/onboarding");
   }
 
-  const memberships = await listUserOrganizations(sessionCtx.user.id);
   const switcherOptions = memberships.map((m) => ({
     id: m.organization.id,
     name: m.organization.name,

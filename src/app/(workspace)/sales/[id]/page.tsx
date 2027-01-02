@@ -37,12 +37,14 @@ export default async function SaleDetailPage({
     notFound();
   }
 
-  const { sale, customer, items, payments, refunds } = detail;
+  const { sale, customer, items, payments, refunds, linkedSubscriptionId } = detail;
   const remaining = sale.totalMinor - sale.paidMinor;
   const canRecordPayment =
     hasRolePermission(ctx.membership.role, { payments: ["record"] }) &&
     remaining > 0n &&
-    sale.status !== "voided";
+    sale.status !== "voided" &&
+    sale.status !== "draft" &&
+    sale.status !== "refunded";
 
   return (
     <div className="space-y-6">
@@ -61,7 +63,17 @@ export default async function SaleDetailPage({
             </Link>
           </p>
         </div>
-        <StatusBadge status={sale.status} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          {linkedSubscriptionId ? (
+            <Link
+              href={`/subscriptions/${linkedSubscriptionId}`}
+              className="btn-secondary text-xs"
+            >
+              View linked subscription
+            </Link>
+          ) : null}
+          <StatusBadge status={sale.status} />
+        </div>
       </div>
 
       <section
@@ -187,6 +199,38 @@ export default async function SaleDetailPage({
           </div>
         )}
       </section>
+
+      {refunds.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="m-0 text-base font-semibold">
+            Refunds ({refunds.length})
+          </h2>
+          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Sale refunds">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Refunded at</th>
+                  <th scope="col">Reference</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Reason</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {refunds.map((r) => (
+                  <tr key={r.id}>
+                    <td className="font-mono text-xs tabular-nums">{r.refundedAt.toISOString().slice(0, 16).replace("T", " ")}</td>
+                    <td className="font-mono text-xs">{r.refundReference ?? "—"}</td>
+                    <td className="font-mono text-xs font-semibold tabular-nums">{formatMoneyDisplay(r.amountMinor, r.currency)}</td>
+                    <td className="text-xs">{r.reason}</td>
+                    <td><StatusBadge status={r.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

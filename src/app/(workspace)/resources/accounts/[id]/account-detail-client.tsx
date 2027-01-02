@@ -90,12 +90,17 @@ export function AccountDetailClient({
   }
 
   function handleRelease(allocationId: string) {
+    const customReason = window.prompt(
+      "Optional reason for releasing this seat (leave blank for default):",
+      "Seat released by operator",
+    );
+    if (customReason === null) return;
     setErrorMsg(null);
     startTransition(async () => {
       const res = await releaseAllocationAction({
         allocationId,
         digitalAccountId: account.id,
-        reason: "Released by operator from account detail",
+        reason: customReason.trim() || "Seat released by operator",
       });
       if (!res.ok) {
         setErrorMsg(res.error.message);

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   notifications,
+  notificationSettings,
   organization,
   subscriptionPeriods,
   subscriptions,
@@ -312,6 +313,17 @@ describe("Phase 2 Real-PostgreSQL Integration Suite", () => {
         subscriptionId: subId,
       }),
     ).rejects.toThrow(ConflictError);
+
+    // Configure admin-only staff alert recipient for expiry_7d (automated customer emails are disabled)
+    await harness.db.insert(notificationSettings).values({
+      organizationId: orgA.id,
+      eventType: "expiry_7d",
+      isEnabled: true,
+      offsetDays: -7,
+      emailEnabled: true,
+      telegramEnabled: false,
+      staffAlertEmail: "admin-alerts@alpha.test",
+    });
 
     // Move period end forward check via expiry monitor 7 days before
     const subPeriodEnd = subDetail.subscription.currentPeriodEnd!;

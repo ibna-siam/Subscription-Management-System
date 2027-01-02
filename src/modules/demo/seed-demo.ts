@@ -236,18 +236,44 @@ export async function seedDemoEnvironment(params: {
       })
       .returning();
 
-    await db.insert(plans).values({
-      organizationId: DEMO_ORG_ID,
-      productId: prod!.id,
-      name: "Yearly",
-      billingInterval: "year",
-      intervalCount: 1,
-      currency: "USD",
-      priceMinor: p.yearlyMinor,
-      defaultGracePeriodDays: 5,
-      defaultRenewalMode: "automated_workflow",
-      isActive: true,
-    });
+    await db.insert(plans).values([
+      {
+        organizationId: DEMO_ORG_ID,
+        productId: prod!.id,
+        name: "Quarterly",
+        billingInterval: "month",
+        intervalCount: 3,
+        currency: "USD",
+        priceMinor: p.monthlyMinor * 3n,
+        defaultGracePeriodDays: 3,
+        defaultRenewalMode: "automated_workflow",
+        isActive: true,
+      },
+      {
+        organizationId: DEMO_ORG_ID,
+        productId: prod!.id,
+        name: "6-Month",
+        billingInterval: "month",
+        intervalCount: 6,
+        currency: "USD",
+        priceMinor: (p.monthlyMinor * 6n * 95n) / 100n,
+        defaultGracePeriodDays: 5,
+        defaultRenewalMode: "automated_workflow",
+        isActive: true,
+      },
+      {
+        organizationId: DEMO_ORG_ID,
+        productId: prod!.id,
+        name: "Yearly",
+        billingInterval: "year",
+        intervalCount: 1,
+        currency: "USD",
+        priceMinor: p.yearlyMinor,
+        defaultGracePeriodDays: 5,
+        defaultRenewalMode: "automated_workflow",
+        isActive: true,
+      },
+    ]);
 
     productRows.push({
       id: prod!.id,
@@ -599,6 +625,16 @@ export async function seedDemoEnvironment(params: {
       lowStockThreshold: 5,
       status: "out_of_stock",
     },
+    {
+      organizationId: DEMO_ORG_ID,
+      productId: productRows[11]!.id,
+      sku: "DEMO-INV-FITNESS",
+      name: "Fitness Supplement Box Unit (Demo)",
+      unit: "boxes",
+      quantityOnHand: 15,
+      lowStockThreshold: 5,
+      status: "in_stock",
+    },
   ]);
 
   await db.insert(stockMovements).values([
@@ -724,7 +760,7 @@ export async function seedDemoEnvironment(params: {
     },
   ]);
 
-  // 10. Sample Delivery History Records (Simulated)
+  // 10. Sample Delivery History Records (Simulated Admin-Only Alerts)
   await db.insert(notifications).values([
     {
       organizationId: DEMO_ORG_ID,
@@ -732,9 +768,9 @@ export async function seedDemoEnvironment(params: {
       subscriptionId: seededSubIds[0] ?? null,
       eventType: "expiry_7d",
       channel: "email",
-      recipient: "arif@demo.example.com",
-      subject: "[DEMO] Renewal reminder: Netflix Premium",
-      bodyText: "Simulated demo reminder — no real email was sent.",
+      recipient: "admin@demo.staging.local",
+      subject: "[DEMO Admin Alert] Upcoming expiry: Netflix Premium",
+      bodyText: "Simulated admin-only alert — automated customer messaging is disabled.",
       idempotencyKey: "demo_notif_email_001",
       status: "skipped",
       lastError: "Demo simulated integration — no external email sent.",
@@ -745,8 +781,8 @@ export async function seedDemoEnvironment(params: {
       subscriptionId: seededSubIds[0] ?? null,
       eventType: "payment_received",
       channel: "telegram",
-      recipient: "demo_chat_1001",
-      bodyText: "Simulated demo Telegram payment receipt — no real message sent.",
+      recipient: "demo_admin_chat_1001",
+      bodyText: "Simulated admin-only Telegram alert — automated customer messaging is disabled.",
       idempotencyKey: "demo_notif_tg_001",
       status: "skipped",
       lastError: "Demo simulated integration — no external Telegram message sent.",

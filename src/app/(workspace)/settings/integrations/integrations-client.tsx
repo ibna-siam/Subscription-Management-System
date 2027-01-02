@@ -271,7 +271,7 @@ export function IntegrationsClient({
                 <div>
                   <h2 className="m-0 text-base font-bold">Resend Email API</h2>
                   <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
-                    Transactional emails and subscription reminders
+                    Internal admin &amp; staff email alerts (customer messaging disabled)
                   </p>
                 </div>
               </div>
@@ -437,7 +437,7 @@ export function IntegrationsClient({
                 <div>
                   <h2 className="m-0 text-base font-bold">Telegram Bot API</h2>
                   <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>
-                    Customer and staff expiry alerts via bot linking
+                    Internal admin &amp; staff Telegram alerts (customer messaging disabled)
                   </p>
                 </div>
               </div>

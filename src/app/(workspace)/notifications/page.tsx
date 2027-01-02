@@ -30,8 +30,8 @@ export default async function NotificationsPage() {
             Notification delivery history
           </h1>
           <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-            PostgreSQL transactional outbox log across Resend Email and Telegram
-            Bot API.
+            Internal admin &amp; staff alert delivery log across Resend Email
+            and Telegram Bot API. Automated customer messaging is disabled.
           </p>
         </div>
         <Link href="/notifications/settings" className="btn-secondary text-sm">

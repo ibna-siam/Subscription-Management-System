@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import {
   cancelSubscriptionAction,
-  initiateRenewalAction,
+  createRenewalSaleAction,
   pauseSubscriptionAction,
   resumeSubscriptionAction,
 } from "@/modules/subscriptions/actions";
@@ -18,6 +18,8 @@ export function SubscriptionActionsClient({
   canResume,
   canCancel,
   canRenew,
+  currentPlanId,
+  replacementPlans = [],
 }: {
   organizationId: string;
   subscriptionId: string;
@@ -26,9 +28,21 @@ export function SubscriptionActionsClient({
   canResume: boolean;
   canCancel: boolean;
   canRenew: boolean;
+  currentPlanId?: string;
+  replacementPlans?: Array<{
+    id: string;
+    label: string;
+    isSameProduct?: boolean;
+    priceDisplay?: string;
+    intervalLabel?: string;
+  }>;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [selectedPlanId, setSelectedPlanId] = useState(currentPlanId ?? "");
+  const selectedPlan = replacementPlans.find((p) => p.id === selectedPlanId);
+  const sameProductPlans = replacementPlans.filter((p) => p.isSameProduct !== false);
+  const otherProductPlans = replacementPlans.filter((p) => p.isSameProduct === false);
   const [reason, setReason] = useState("Customer requested cancellation");
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
@@ -63,23 +77,76 @@ export function SubscriptionActionsClient({
 
       <div className="flex flex-wrap items-center gap-2.5">
         {canRenew && ["active", "past_due", "expired"].includes(status) ? (
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() =>
-              run(
-                () =>
-                  initiateRenewalAction({
+          <>
+            {replacementPlans.length > 0 ? (
+              <select
+                aria-label="Renewal plan"
+                disabled={isPending}
+                value={selectedPlanId}
+                onChange={(e) => setSelectedPlanId(e.target.value)}
+                className="field-input max-w-xs text-xs"
+              >
+                {otherProductPlans.length > 0 ? (
+                  <>
+                    <optgroup label="Same product plans">
+                      {sameProductPlans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Other products (switch plan)">
+                      {otherProductPlans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  replacementPlans.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            ) : null}
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                setFeedback(null);
+                startTransition(async () => {
+                  const res = await createRenewalSaleAction({
                     expectedOrganizationId: organizationId,
                     subscriptionId,
-                  }),
-                "Renewal event created in queue",
-              )
-            }
-            className="btn-primary text-sm"
-          >
-            Initiate manual renewal
-          </button>
+                    replacementPlanId:
+                      selectedPlanId && selectedPlanId !== currentPlanId
+                        ? selectedPlanId
+                        : undefined,
+                  });
+                  if (!res.ok) {
+                    setFeedback({
+                      tone: "error",
+                      title: "Renewal failed",
+                      detail: res.error?.message,
+                    });
+                    return;
+                  }
+                  router.push(`/sales/${res.data.saleId}`);
+                  router.refresh();
+                });
+              }}
+              className="btn-primary text-sm"
+            >
+              {isPending
+                ? "Creating renewal sale..."
+                : status === "expired"
+                  ? "Renew expired subscription"
+                  : "Renew & record payment"}
+            </button>
+          </>
         ) : null}
 
         {canPause && status === "active" ? (
@@ -134,7 +201,14 @@ export function SubscriptionActionsClient({
             <button
               type="button"
               disabled={isPending}
-              onClick={() =>
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    "Cancel this subscription immediately? This action cannot be undone.",
+                  )
+                ) {
+                  return;
+                }
                 run(
                   () =>
                     cancelSubscriptionAction({
@@ -143,15 +217,34 @@ export function SubscriptionActionsClient({
                       reason,
                     }),
                   "Subscription canceled",
-                )
-              }
+                );
+              }}
               className="btn-danger text-xs"
             >
-              Cancel now
+              {isPending ? "Canceling..." : "Cancel now"}
             </button>
           </>
         ) : null}
       </div>
+
+      {canRenew && ["active", "past_due", "expired"].includes(status) ? (
+        <div className="space-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
+          {selectedPlan && selectedPlan.id !== currentPlanId ? (
+            <p className="m-0 font-medium" style={{ color: "var(--accent-blue)" }}>
+              Switching renewal plan to: {selectedPlan.label}
+              {selectedPlan.intervalLabel ? ` — ${selectedPlan.intervalLabel}` : ""}.
+              Subscription updates only after full payment clears.
+            </p>
+          ) : null}
+          <p className="m-0">
+            {status === "expired"
+              ? "Expired renewal creates a linked renewal sale and reactivates from the confirmed payment date. Historical periods remain unchanged."
+              : status === "past_due"
+                ? "Past-due renewal creates or opens the linked renewal sale and anchors the new period cleanly once paid in full."
+                : "Early renewal creates or opens the linked renewal sale and extends from the current expiry date with zero lost days."}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

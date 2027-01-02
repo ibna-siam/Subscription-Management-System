@@ -7,10 +7,14 @@ import {
   listPlansForTenant,
   listProductsForTenant,
 } from "@/modules/catalog/service";
-import { formatMoneyDisplay, listSupportedCurrencies } from "@/modules/currency";
+import {
+  formatMinorUnitsToMajorString,
+  formatMoneyDisplay,
+  listSupportedCurrencies,
+} from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
-import { CreatePlanForm } from "./plans-client";
+import { CreatePlanForm, PlanRowActions } from "./plans-client";
 
 export const metadata: Metadata = {
   title: "Subscription Plans",
@@ -37,6 +41,12 @@ export default async function PlansPage() {
 
   const canCreate = hasRolePermission(ctx.membership.role, {
     products: ["create"],
+  });
+  const canUpdate = hasRolePermission(ctx.membership.role, {
+    products: ["update"],
+  });
+  const canArchive = hasRolePermission(ctx.membership.role, {
+    products: ["archive"],
   });
   const currencies = listSupportedCurrencies({ includeExtended: true });
 
@@ -82,6 +92,7 @@ export default async function PlansPage() {
                 <th scope="col">Grace days</th>
                 <th scope="col">Renewal mode</th>
                 <th scope="col">Status</th>
+                {canUpdate || canArchive ? <th scope="col">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -117,6 +128,31 @@ export default async function PlansPage() {
                       status={row.plan.isActive ? "active" : "archived"}
                     />
                   </td>
+                  {canUpdate || canArchive ? (
+                    <td>
+                      <PlanRowActions
+                        organizationId={ctx.organization.id}
+                        currencies={currencies}
+                        plan={{
+                          id: row.plan.id,
+                          productId: row.plan.productId,
+                          name: row.plan.name,
+                          billingInterval: row.plan.billingInterval,
+                          intervalCount: row.plan.intervalCount,
+                          currency: row.plan.currency,
+                          priceMajor: formatMinorUnitsToMajorString(
+                            row.plan.priceMinor,
+                            row.plan.currency,
+                          ),
+                          defaultGracePeriodDays: row.plan.defaultGracePeriodDays,
+                          defaultRenewalMode: row.plan.defaultRenewalMode,
+                          isActive: row.plan.isActive,
+                        }}
+                        canUpdate={canUpdate}
+                        canArchive={canArchive}
+                      />
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

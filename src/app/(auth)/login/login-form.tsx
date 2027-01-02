@@ -50,7 +50,7 @@ export function LoginForm({
 
       if (error) {
         if (
-          error.status === 403 ||
+          error.code === "EMAIL_NOT_VERIFIED" ||
           error.message?.toLowerCase().includes("verify")
         ) {
           router.push(

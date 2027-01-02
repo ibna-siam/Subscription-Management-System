@@ -3,7 +3,11 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
 import { AlertBanner } from "@/components/ui/alert-banner";
-import { createPlanAction } from "@/modules/catalog/actions";
+import {
+  createPlanAction,
+  togglePlanActiveAction,
+  updatePlanAction,
+} from "@/modules/catalog/actions";
 import type { CurrencyMetadata } from "@/modules/currency";
 
 export function CreatePlanForm({
@@ -269,5 +273,215 @@ export function CreatePlanForm({
         </div>
       </form>
     </section>
+  );
+}
+
+export function PlanRowActions({
+  organizationId,
+  plan,
+  currencies,
+  canUpdate,
+  canArchive,
+}: {
+  organizationId: string;
+  plan: {
+    id: string;
+    productId: string;
+    name: string;
+    billingInterval: string;
+    intervalCount: number;
+    currency: string;
+    priceMajor: string;
+    defaultGracePeriodDays: number;
+    defaultRenewalMode: string;
+    isActive: boolean;
+  };
+  currencies: CurrencyMetadata[];
+  canUpdate: boolean;
+  canArchive: boolean;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(plan.name);
+  const [priceMajor, setPriceMajor] = useState(plan.priceMajor);
+  const [currency, setCurrency] = useState(plan.currency);
+  const [billingInterval, setBillingInterval] = useState(plan.billingInterval);
+  const [intervalCount, setIntervalCount] = useState(plan.intervalCount);
+  const [graceDays, setGraceDays] = useState(plan.defaultGracePeriodDays);
+  const [renewalMode, setRenewalMode] = useState(plan.defaultRenewalMode);
+  const [err, setErr] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    startTransition(async () => {
+      const res = await updatePlanAction({
+        expectedOrganizationId: organizationId,
+        planId: plan.id,
+        productId: plan.productId,
+        name,
+        billingInterval,
+        intervalCount,
+        currency,
+        priceMajor,
+        defaultGracePeriodDays: graceDays,
+        defaultRenewalMode: renewalMode,
+      });
+      if (!res.ok) {
+        setErr(res.error.message);
+        return;
+      }
+      setEditing(false);
+      router.refresh();
+    });
+  }
+
+  function handleToggle() {
+    if (plan.isActive) {
+      if (
+        !window.confirm(
+          `Archive plan '${plan.name}'? Archived plans cannot be selected for new sales or renewals until restored.`,
+        )
+      ) {
+        return;
+      }
+    }
+    setErr(null);
+    startTransition(async () => {
+      const res = await togglePlanActiveAction({
+        expectedOrganizationId: organizationId,
+        planId: plan.id,
+        productId: plan.productId,
+        isActive: !plan.isActive,
+      });
+      if (!res.ok) {
+        setErr(res.error.message);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {canUpdate ? (
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              setName(plan.name);
+              setPriceMajor(plan.priceMajor);
+              setCurrency(plan.currency);
+              setBillingInterval(plan.billingInterval);
+              setIntervalCount(plan.intervalCount);
+              setGraceDays(plan.defaultGracePeriodDays);
+              setRenewalMode(plan.defaultRenewalMode);
+              setErr(null);
+              setEditing((v) => !v);
+            }}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs"
+          >
+            {editing ? "Close" : "Edit"}
+          </button>
+        ) : null}
+        {canArchive ? (
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={handleToggle}
+            className={
+              plan.isActive
+                ? "btn-danger min-h-8 px-2.5 py-1 text-xs"
+                : "btn-secondary min-h-8 px-2.5 py-1 text-xs"
+            }
+          >
+            {plan.isActive ? "Archive" : "Restore"}
+          </button>
+        ) : null}
+      </div>
+
+      {err ? (
+        <p className="m-0 text-xs" style={{ color: "var(--status-danger-fg)" }}>
+          {err}
+        </p>
+      ) : null}
+
+      {editing ? (
+        <form
+          onSubmit={handleSave}
+          className="surface-card-soft space-y-2 p-2.5 text-xs"
+        >
+          <input
+            required
+            aria-label="Plan name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="field-input w-full text-xs"
+          />
+          <div className="flex gap-1.5">
+            <select
+              aria-label="Currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="field-input w-24 text-xs"
+            >
+              {currencies.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              aria-label="Price"
+              inputMode="decimal"
+              value={priceMajor}
+              onChange={(e) => setPriceMajor(e.target.value)}
+              className="field-input w-24 font-mono text-xs tabular-nums"
+            />
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              aria-label="Interval count"
+              value={intervalCount}
+              onChange={(e) => setIntervalCount(Number(e.target.value) || 1)}
+              className="field-input w-16 text-xs tabular-nums"
+            />
+            <select
+              aria-label="Interval unit"
+              value={billingInterval}
+              onChange={(e) => setBillingInterval(e.target.value)}
+              className="field-input flex-1 text-xs"
+            >
+              <option value="day">day</option>
+              <option value="week">week</option>
+              <option value="month">month</option>
+              <option value="year">year</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="btn-secondary min-h-7 px-2 py-0.5 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isPending}
+              className="btn-primary min-h-7 px-2 py-0.5 text-xs"
+            >
+              Save
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </div>
   );
 }
