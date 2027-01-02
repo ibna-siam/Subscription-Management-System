@@ -28,6 +28,13 @@ interface DigitalAccountOpt {
   label: string;
 }
 
+interface FinancialAccountOpt {
+  id: string;
+  name: string;
+  accountType: string;
+  currency: string;
+}
+
 type PaymentStatus = "paid" | "partially_paid" | "due";
 type SubStatus =
   | "active"
@@ -52,6 +59,7 @@ export function NewExistingSubscriptionForm({
   plans,
   digitalAccounts,
   currencies,
+  financialAccounts,
   canAllocateResources,
 }: {
   organizationId: string;
@@ -61,6 +69,7 @@ export function NewExistingSubscriptionForm({
   plans: PlanOpt[];
   digitalAccounts: DigitalAccountOpt[];
   currencies: CurrencyMetadata[];
+  financialAccounts: FinancialAccountOpt[];
   canAllocateResources: boolean;
 }) {
   const router = useRouter();
@@ -99,7 +108,14 @@ export function NewExistingSubscriptionForm({
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("paid");
   const [initialPaymentAmountMajor, setInitialPaymentAmountMajor] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
+  const [financialAccountId, setFinancialAccountId] = useState("");
+  const [paymentReference, setPaymentReference] = useState("");
   const [notes, setNotes] = useState("");
+
+  const matchingFinancialAccounts = useMemo(
+    () => financialAccounts.filter((fa) => fa.currency === currency),
+    [financialAccounts, currency],
+  );
 
   const [periodStartDate, setPeriodStartDate] = useState("");
   const [renewalDate, setRenewalDate] = useState("");
@@ -184,6 +200,10 @@ export function NewExistingSubscriptionForm({
               ? sellingPriceMajor
               : "0",
         paymentMethod: paymentStatus === "due" ? undefined : paymentMethod,
+        financialAccountId:
+          paymentStatus === "due" ? undefined : financialAccountId || undefined,
+        paymentReference:
+          paymentStatus === "due" ? undefined : paymentReference.trim() || undefined,
         periodStartDate,
         renewalDate,
         subscriptionStatus,
@@ -329,8 +349,8 @@ export function NewExistingSubscriptionForm({
             2. Historical Sale Information
           </h2>
           <p className="m-0 mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
-            Recorded as a historical opening entry — does not create a fake cash
-            receipt or double-count current revenue.
+            Select a receiving account to post received payment directly into
+            that account ledger. Leave unallocated for pre-system history only.
           </p>
         </div>
 
@@ -446,6 +466,38 @@ export function NewExistingSubscriptionForm({
             </select>
           </label>
         </div>
+
+        {paymentStatus !== "due" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Receiving account (Cash / Bank / MFS)
+              <select
+                disabled={isPending}
+                value={financialAccountId}
+                onChange={(e) => setFinancialAccountId(e.target.value)}
+                className="field-input"
+              >
+                <option value="">Do not post to an account ledger</option>
+                {matchingFinancialAccounts.map((fa) => (
+                  <option key={fa.id} value={fa.id}>
+                    {fa.name} ({fa.accountType.toUpperCase()} — {fa.currency})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Payment reference (optional)
+              <input
+                disabled={isPending}
+                value={paymentReference}
+                onChange={(e) => setPaymentReference(e.target.value)}
+                placeholder="e.g. TXN-98421 or receipt #"
+                className="field-input font-mono text-sm"
+              />
+            </label>
+          </div>
+        ) : null}
 
         <label className="flex flex-col gap-1 text-sm font-medium">
           Notes (optional)

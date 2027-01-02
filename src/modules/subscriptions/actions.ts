@@ -200,6 +200,8 @@ export async function addExistingSubscriptionAction(input: {
   paymentStatus: "paid" | "partially_paid" | "due";
   initialPaymentAmountMajor?: string;
   paymentMethod?: string;
+  financialAccountId?: string;
+  paymentReference?: string;
   periodStartDate: string;
   renewalDate: string;
   subscriptionStatus:
@@ -238,6 +240,11 @@ export async function addExistingSubscriptionAction(input: {
     revalidatePath("/renewals");
     revalidatePath("/renewals/calendar");
     revalidatePath("/sales");
+    revalidatePath("/payments");
+    revalidatePath("/finance");
+    if (input.financialAccountId) {
+      revalidatePath(`/finance/accounts/${input.financialAccountId}`);
+    }
     revalidatePath("/dashboard");
     revalidatePath("/customers");
     revalidatePath(`/customers/${input.customerId}`);

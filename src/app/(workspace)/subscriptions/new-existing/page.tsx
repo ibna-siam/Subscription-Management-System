@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { getDb } from "@/db/client";
 import { listPlansForTenant, listProductsForTenant } from "@/modules/catalog/service";
 import {
   formatMinorUnitsToMajorString,
   listSupportedCurrencies,
 } from "@/modules/currency";
 import { listCustomersForTenant } from "@/modules/customers/service";
+import { listActiveFinancialAccountsSafe } from "@/modules/finance/ledger";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
 import { listDigitalAccountsForTenant } from "@/modules/resources/service";
@@ -57,7 +59,7 @@ export default async function NewExistingSubscriptionPage() {
     resources: ["allocate"],
   });
 
-  const [customerPage, productRows, planRows, accountRows] = await Promise.all([
+  const [customerPage, productRows, planRows, accountRows, financialAccounts] = await Promise.all([
     listCustomersForTenant({
       organizationId: ctx.organization.id,
       actorRole: ctx.membership.role,
@@ -80,6 +82,7 @@ export default async function NewExistingSubscriptionPage() {
           actorRole: ctx.membership.role,
         })
       : Promise.resolve([]),
+    listActiveFinancialAccountsSafe(ctx.organization.id, getDb()),
   ]);
 
   const currencies = listSupportedCurrencies({ includeExtended: true });
@@ -144,6 +147,12 @@ export default async function NewExistingSubscriptionPage() {
             label: `${a.label} (${a.occupiedSeats}/${a.seatCapacity} seats used)`,
           }))}
         currencies={currencies}
+        financialAccounts={financialAccounts.map((fa) => ({
+          id: fa.id,
+          name: fa.name,
+          accountType: fa.accountType,
+          currency: fa.currency,
+        }))}
         canAllocateResources={canAllocateResources}
       />
     </div>

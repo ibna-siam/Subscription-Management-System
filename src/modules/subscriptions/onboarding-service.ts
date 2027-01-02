@@ -12,6 +12,7 @@ import {
   notifications,
   organization,
   type OrganizationRole,
+  payments,
   plans,
   products,
   renewalDateAdjustments,
@@ -34,6 +35,7 @@ import {
   getCurrencyMetadata,
   parseMajorToMinorUnits,
 } from "@/modules/currency";
+import { postAccountTransactionAtomic } from "@/modules/finance/ledger";
 import { assertRolePermission } from "@/modules/rbac/permissions";
 import { deriveAccountCapacityStatus } from "@/modules/resources/service";
 import { resolveFxSnapshot } from "@/modules/sales/service";
@@ -123,6 +125,19 @@ export const addExistingSubscriptionSchema = z.object({
     .optional()
     .or(z.literal(""))
     .transform((v) => (v ? v : null)),
+  financialAccountId: z
+    .string()
+    .uuid("Select a valid financial account.")
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : null)),
+  paymentReference: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v && v.length > 0 ? v : null)),
   periodStartDate: z.string().trim().min(1, "Current period start date is required."),
   renewalDate: z.string().trim().min(1, "Current renewal date is required."),
   subscriptionStatus: z.enum(ALLOWED_EXISTING_SUB_STATUSES),
@@ -516,12 +531,65 @@ export async function addExistingSubscription(params: {
             ? "expired"
             : "active";
 
-      // 3. Historical Period #1 with paymentId: null (ZERO fake payment receipt)
+      // 3. Optional real payment record + atomic financial account ledger posting
+      let createdPaymentId: string | null = null;
+      if (initialPaidMinor > 0n && data.financialAccountId) {
+        const paymentBaseMinor = fx.convert(initialPaidMinor);
+        const paymentIdemKey = data.idempotencyKey
+          ? `hist_pay:${data.idempotencyKey}`
+          : `hist_pay:${createdSale!.id}`;
+        const [createdPayment] = await tx
+          .insert(payments)
+          .values({
+            organizationId: params.organizationId,
+            saleId: createdSale!.id,
+            customerId: customer.id,
+            subscriptionId: createdSub!.id,
+            financialAccountId: data.financialAccountId,
+            currency: currencyMeta.code,
+            amountMinor: initialPaidMinor,
+            settledSaleCurrencyMinor: initialPaidMinor,
+            baseCurrencySnapshot: org.baseCurrency,
+            exchangeRateToBase: fx.exchangeRateToBase,
+            amountBaseMinor: paymentBaseMinor,
+            paymentMethod: data.paymentMethod ?? "other",
+            paymentReference: data.paymentReference,
+            idempotencyKey: paymentIdemKey,
+            notes: data.notes
+              ? `[Historical Onboarding] ${data.notes}`
+              : "[Historical Onboarding] Initial payment recorded.",
+            paidAt: originalSaleDate,
+            recordedBy: params.actorUserId,
+          })
+          .returning();
+
+        createdPaymentId = createdPayment!.id;
+
+        await postAccountTransactionAtomic(
+          {
+            organizationId: params.organizationId,
+            financialAccountId: data.financialAccountId,
+            direction: "inflow",
+            transactionType: "customer_payment",
+            currency: currencyMeta.code,
+            amountMinor: initialPaidMinor,
+            referenceType: "payment",
+            referenceId: createdPayment!.id,
+            description: `Existing subscription payment for ${saleNumber}${data.paymentReference ? ` (Ref: ${data.paymentReference})` : ""}`,
+            idempotencyKey: `payment_in:${createdPayment!.id}`,
+            occurredAt: originalSaleDate,
+            recordedBy: params.actorUserId,
+          },
+          tx,
+        );
+      }
+
+      // 4. Historical Period #1 (linked to paymentId when posted to a financial account)
       await tx.insert(subscriptionPeriods).values({
         organizationId: params.organizationId,
         subscriptionId: createdSub!.id,
         saleId: createdSale!.id,
-        paymentId: null,
+        paymentId: createdPaymentId,
         periodNumber: 1,
         startsAt: periodStartDate,
         endsAt: renewalDate,
@@ -609,6 +677,8 @@ export async function addExistingSubscription(params: {
             paymentStatus: data.paymentStatus,
             sellingPriceMinor: sellingPriceMinor.toString(),
             initialPaidMinor: initialPaidMinor.toString(),
+            financialAccountId: data.financialAccountId,
+            paymentId: createdPaymentId,
             currency: currencyMeta.code,
             subscriptionStatus: data.subscriptionStatus,
             allocationId,
@@ -621,6 +691,7 @@ export async function addExistingSubscription(params: {
         subscription: createdSub!,
         sale: createdSale!,
         importRecord: importRecord!,
+        paymentId: createdPaymentId,
         allocationId,
       };
     });
