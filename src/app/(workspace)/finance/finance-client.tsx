@@ -86,6 +86,16 @@ export function FinanceClient({
   const [expAccId, setExpAccId] = useState("");
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
 
+  // Adjust Account Balance inline panel state (replaces browser window.prompt)
+  const [adjustTarget, setAdjustTarget] = useState<{
+    id: string;
+    name: string;
+    currency: string;
+  } | null>(null);
+  const [adjustDirection, setAdjustDirection] = useState<"inflow" | "outflow">("inflow");
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+
   function handleCreateAccount(e: FormEvent) {
     e.preventDefault();
     setFeedback(null);
@@ -158,24 +168,41 @@ export function FinanceClient({
     });
   }
 
-  function handleAdjust(accountId: string, name: string) {
-    const raw = window.prompt(`Enter adjustment amount for "${name}" (positive number):`);
-    if (!raw) return;
-    const reason = window.prompt("Mandatory reason for balance adjustment:");
-    if (!reason?.trim()) return;
+  function openAdjustPanel(account: { id: string; name: string; currency: string }) {
+    setFeedback(null);
+    setAdjustTarget(account);
+    setAdjustDirection("inflow");
+    setAdjustAmount("");
+    setAdjustReason("");
+  }
+
+  function handleAdjustSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!adjustTarget) return;
+    if (!adjustAmount.trim() || adjustReason.trim().length < 3) {
+      setFeedback({
+        tone: "error",
+        title: "Invalid adjustment",
+        detail: "Enter a positive amount and a reason (at least 3 characters).",
+      });
+      return;
+    }
     setFeedback(null);
     startTransition(async () => {
       const res = await adjustAccountBalanceAction({
         expectedOrganizationId: organizationId,
-        accountId,
-        direction: "inflow",
-        amountMajor: raw.trim(),
-        reason: reason.trim(),
+        accountId: adjustTarget.id,
+        direction: adjustDirection,
+        amountMajor: adjustAmount.trim(),
+        reason: adjustReason.trim(),
       });
       if (!res.ok) {
         setFeedback({ tone: "error", title: "Adjustment failed", detail: res.error.message });
         return;
       }
+      setAdjustTarget(null);
+      setAdjustAmount("");
+      setAdjustReason("");
       setFeedback({ tone: "success", title: "Account balance adjusted" });
       router.refresh();
     });
@@ -242,7 +269,13 @@ export function FinanceClient({
                           <button
                             type="button"
                             disabled={isPending}
-                            onClick={() => handleAdjust(a.id, a.name)}
+                            onClick={() =>
+                              openAdjustPanel({
+                                id: a.id,
+                                name: a.name,
+                                currency: a.currency,
+                              })
+                            }
                             className="btn-secondary min-h-8 px-2.5 py-1 text-xs"
                           >
                             Adjust
@@ -256,6 +289,56 @@ export function FinanceClient({
             </table>
           </div>
         )}
+
+        {adjustTarget && canManageAccounts ? (
+          <form onSubmit={handleAdjustSubmit} className="surface-card space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 text-sm font-bold">
+                Adjust balance: {adjustTarget.name} ({adjustTarget.currency})
+              </h3>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => setAdjustTarget(null)}
+                className="btn-secondary min-h-7 px-2.5 py-1 text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <select
+                aria-label="Adjustment direction"
+                value={adjustDirection}
+                onChange={(e) => setAdjustDirection(e.target.value as "inflow" | "outflow")}
+                className="field-input text-xs"
+              >
+                <option value="inflow">Add funds (Inflow)</option>
+                <option value="outflow">Subtract funds (Outflow)</option>
+              </select>
+              <input
+                required
+                inputMode="decimal"
+                placeholder={`Amount (${adjustTarget.currency})`}
+                aria-label="Adjustment amount"
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                className="field-input font-mono text-xs"
+              />
+              <input
+                required
+                minLength={3}
+                placeholder="Reason (required)"
+                aria-label="Adjustment reason"
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                className="field-input text-xs"
+              />
+              <button type="submit" disabled={isPending} className="btn-primary text-xs">
+                {isPending ? "Saving..." : "Apply adjustment"}
+              </button>
+            </div>
+          </form>
+        ) : null}
 
         <div className="grid gap-4 lg:grid-cols-2">
           {canManageAccounts ? (
