@@ -220,6 +220,10 @@ export default async function FinancePage() {
                         <dt style={{ color: "var(--text-secondary)" }}>Digital account acq.</dt>
                         <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.digitalAccountAcquisitionMinor, row.currency)}</dd>
                       </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Historical opening sales</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.historicalOpeningSalesMinor, row.currency)}</dd>
+                      </div>
                       <div className="flex items-center justify-between gap-2 border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
                         <dt className="font-semibold">Net internal transfers</dt>
                         <dd className="m-0 font-mono font-bold">{formatMoneyDisplay(row.netInternalTransfersMinor, row.currency)}</dd>

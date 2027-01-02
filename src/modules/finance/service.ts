@@ -788,6 +788,12 @@ export async function getFinanceOverview(params: {
     ne(sales.status, "voided"),
     ne(sales.saleType, "historical_opening"),
   ];
+  const historicalSalesConds = [
+    eq(sales.organizationId, params.organizationId),
+    ne(sales.status, "draft"),
+    ne(sales.status, "voided"),
+    eq(sales.saleType, "historical_opening"),
+  ];
   const payConds = [eq(payments.organizationId, params.organizationId)];
   const refConds = [
     eq(refunds.organizationId, params.organizationId),
@@ -802,6 +808,7 @@ export async function getFinanceOverview(params: {
 
   if (params.fromDate) {
     salesConds.push(gte(sales.createdAt, params.fromDate));
+    historicalSalesConds.push(gte(sales.createdAt, params.fromDate));
     payConds.push(gte(payments.paidAt, params.fromDate));
     refConds.push(gte(refunds.refundedAt, params.fromDate));
     expConds.push(gte(expenses.expenseDate, params.fromDate));
@@ -810,6 +817,7 @@ export async function getFinanceOverview(params: {
   }
   if (params.toDate) {
     salesConds.push(lte(sales.createdAt, params.toDate));
+    historicalSalesConds.push(lte(sales.createdAt, params.toDate));
     payConds.push(lte(payments.paidAt, params.toDate));
     refConds.push(lte(refunds.refundedAt, params.toDate));
     expConds.push(lte(expenses.expenseDate, params.toDate));
@@ -821,6 +829,7 @@ export async function getFinanceOverview(params: {
     accounts,
     categories,
     orgSales,
+    historicalOrgSales,
     allOpenSales,
     orgPayments,
     orgRefunds,
@@ -842,6 +851,13 @@ export async function getFinanceOverview(params: {
       })
       .from(sales)
       .where(and(...salesConds)),
+    executor
+      .select({
+        currency: sales.currency,
+        totalMinor: sales.totalMinor,
+      })
+      .from(sales)
+      .where(and(...historicalSalesConds)),
     executor
       .select({
         currency: sales.currency,
@@ -919,6 +935,7 @@ export async function getFinanceOverview(params: {
 
   const currencies = new Set<string>();
   const revenue = new Map<string, bigint>();
+  const historicalRevenue = new Map<string, bigint>();
   const cashCollected = new Map<string, bigint>();
   const refundTotals = new Map<string, bigint>();
   const expenseTotals = new Map<string, bigint>();
@@ -954,6 +971,10 @@ export async function getFinanceOverview(params: {
   for (const s of orgSales) {
     currencies.add(s.currency);
     addMap(revenue, s.currency, s.totalMinor);
+  }
+  for (const hs of historicalOrgSales) {
+    currencies.add(hs.currency);
+    addMap(historicalRevenue, hs.currency, hs.totalMinor);
   }
   for (const r of allOpenSales) {
     currencies.add(r.currency);
@@ -1044,6 +1065,7 @@ export async function getFinanceOverview(params: {
       return {
         currency,
         recognizedRevenueMinor: rev,
+        historicalOpeningSalesMinor: historicalRevenue.get(currency) ?? 0n,
         refundsMinor: ref,
         netRevenueMinor: netRevenue,
         cashCollectedMinor: cashCollected.get(currency) ?? 0n,
