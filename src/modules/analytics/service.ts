@@ -58,6 +58,7 @@ export async function getBusinessAnalyticsForTenant(params: {
   ] = await Promise.all([
     executor
       .select({
+        saleType: sales.saleType,
         status: sales.status,
         currency: sales.currency,
         subtotalMinor: sales.subtotalMinor,
@@ -137,9 +138,13 @@ export async function getBusinessAnalyticsForTenant(params: {
   for (const s of orgSales) {
     if (s.status === "draft" || s.status === "voided") continue;
     currencies.add(s.currency);
-    addToMap(grossBeforeDiscounts, s.currency, s.subtotalMinor);
-    addToMap(grossSales, s.currency, s.totalMinor);
-    addToMap(discounts, s.currency, s.discountMinor);
+    // Exclude historical onboarding entries from current-period revenue/discounts
+    // while keeping any unpaid opening balance visible in accounts receivable.
+    if (s.saleType !== "historical_opening") {
+      addToMap(grossBeforeDiscounts, s.currency, s.subtotalMinor);
+      addToMap(grossSales, s.currency, s.totalMinor);
+      addToMap(discounts, s.currency, s.discountMinor);
+    }
     const due = s.totalMinor - s.paidMinor;
     if (due > 0n) addToMap(receivables, s.currency, due);
   }

@@ -786,6 +786,7 @@ export async function getFinanceOverview(params: {
     eq(sales.organizationId, params.organizationId),
     ne(sales.status, "draft"),
     ne(sales.status, "voided"),
+    ne(sales.saleType, "historical_opening"),
   ];
   const payConds = [eq(payments.organizationId, params.organizationId)];
   const refConds = [

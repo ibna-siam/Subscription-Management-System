@@ -10,6 +10,10 @@ import {
 import { resolveCorrelationId } from "@/lib/correlation";
 import { requireTenantContext } from "@/modules/organizations/context";
 import {
+  addExistingSubscription,
+  updateSubscriptionRenewalDate,
+} from "./onboarding-service";
+import {
   cancelSubscription,
   createRenewalSaleForSubscription,
   initiateManualRenewal,
@@ -179,5 +183,128 @@ export async function createRenewalSaleAction(input: {
     );
   } catch (error) {
     return actionFailure(error, correlationId, { module: "renewals" });
+  }
+}
+
+export async function addExistingSubscriptionAction(input: {
+  expectedOrganizationId?: string;
+  customerId: string;
+  productId: string;
+  planId: string;
+  digitalAccountId?: string;
+  seatLabel?: string;
+  originalSaleDate: string;
+  sellingPriceMajor: string;
+  currency: string;
+  manualExchangeRate?: string;
+  paymentStatus: "paid" | "partially_paid" | "due";
+  initialPaymentAmountMajor?: string;
+  paymentMethod?: string;
+  periodStartDate: string;
+  renewalDate: string;
+  subscriptionStatus:
+    | "active"
+    | "pending_payment"
+    | "past_due"
+    | "expired"
+    | "paused"
+    | "canceled";
+  idempotencyKey?: string;
+  notes?: string;
+}): Promise<
+  ActionResult<{
+    subscriptionId: string;
+    saleId: string;
+    saleNumber: string;
+  }>
+> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      expectedOrganizationId: input.expectedOrganizationId,
+      permissions: { subscriptions: ["create"] },
+    });
+    const res = await addExistingSubscription({
+      organizationId: ctx.organization.id,
+      actorUserId: ctx.user.id,
+      actorRole: ctx.membership.role,
+      correlationId,
+      input,
+    });
+    revalidatePath("/subscriptions");
+    revalidatePath(`/subscriptions/${res.subscription.id}`);
+    revalidatePath("/renewals");
+    revalidatePath("/renewals/calendar");
+    revalidatePath("/sales");
+    revalidatePath("/dashboard");
+    revalidatePath("/customers");
+    revalidatePath(`/customers/${input.customerId}`);
+    if (input.digitalAccountId) {
+      revalidatePath("/resources/accounts");
+      revalidatePath(`/resources/accounts/${input.digitalAccountId}`);
+    }
+    return actionSuccess(
+      {
+        subscriptionId: res.subscription.id,
+        saleId: res.sale.id,
+        saleNumber: res.sale.saleNumber,
+      },
+      correlationId,
+    );
+  } catch (error) {
+    return actionFailure(error, correlationId, { module: "subscriptions" });
+  }
+}
+
+export async function updateSubscriptionRenewalDateAction(input: {
+  expectedOrganizationId?: string;
+  subscriptionId: string;
+  newRenewalDate: string;
+  expectedCurrentPeriodEnd?: string;
+  reason: string;
+  idempotencyKey?: string;
+}): Promise<
+  ActionResult<{
+    subscriptionId: string;
+    newRenewalDate: string;
+    reconciledRenewalEvents: number;
+    supersededReminders: number;
+  }>
+> {
+  const reqHeaders = await headers();
+  const correlationId = resolveCorrelationId(reqHeaders);
+  try {
+    const ctx = await requireTenantContext({
+      headers: reqHeaders,
+      expectedOrganizationId: input.expectedOrganizationId,
+      permissions: { subscriptions: ["update"] },
+    });
+    const res = await updateSubscriptionRenewalDate({
+      organizationId: ctx.organization.id,
+      actorUserId: ctx.user.id,
+      actorRole: ctx.membership.role,
+      correlationId,
+      input,
+    });
+    revalidatePath("/subscriptions");
+    revalidatePath(`/subscriptions/${input.subscriptionId}`);
+    revalidatePath("/renewals");
+    revalidatePath("/renewals/calendar");
+    revalidatePath("/dashboard");
+    revalidatePath("/notifications");
+    return actionSuccess(
+      {
+        subscriptionId: res.subscription.id,
+        newRenewalDate:
+          res.subscription.currentPeriodEnd?.toISOString().slice(0, 10) ?? "",
+        reconciledRenewalEvents: res.reconciledRenewalEvents,
+        supersededReminders: res.supersededReminders,
+      },
+      correlationId,
+    );
+  } catch (error) {
+    return actionFailure(error, correlationId, { module: "subscriptions" });
   }
 }

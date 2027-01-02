@@ -971,6 +971,7 @@ export async function runExpiryMonitorJob(params?: {
                   : null;
 
         if (reminderEvent) {
+          const expiryDateKey = sub.currentPeriodEnd.toISOString().slice(0, 10);
           const n = await enqueueDomainEventNotifications(
             {
               organizationId: org.id,
@@ -978,7 +979,7 @@ export async function runExpiryMonitorJob(params?: {
               customerId: sub.customerId,
               subscriptionId: sub.id,
               eventType: reminderEvent,
-              bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:${reminderEvent}`,
+              bucketKey: `${sub.id}:p${sub.currentPeriodNumber}:${expiryDateKey}:${reminderEvent}`,
               variables: baseVars,
             },
             tx,

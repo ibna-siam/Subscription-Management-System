@@ -43,6 +43,13 @@
       "when": 1798897372416,
       "tag": "0005_slow_the_initiative",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798907514869,
+      "tag": "0006_clean_green_goblin",
+      "breakpoints": true
     }
   ]
 }

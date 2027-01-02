@@ -284,6 +284,7 @@ export async function getCurrencyWiseFinancialSummary(params: {
   const [allSales, allPayments, allRefunds] = await Promise.all([
     executor
       .select({
+        saleType: sales.saleType,
         status: sales.status,
         currency: sales.currency,
         subtotalMinor: sales.subtotalMinor,
@@ -319,9 +320,11 @@ export async function getCurrencyWiseFinancialSummary(params: {
 
   for (const s of allSales) {
     if (s.status === "draft" || s.status === "voided") continue;
-    addCurrencyAmount(grossBeforeDiscounts, s.currency, s.subtotalMinor);
-    addCurrencyAmount(discounts, s.currency, s.discountMinor);
-    addCurrencyAmount(grossSales, s.currency, s.totalMinor);
+    if (s.saleType !== "historical_opening") {
+      addCurrencyAmount(grossBeforeDiscounts, s.currency, s.subtotalMinor);
+      addCurrencyAmount(discounts, s.currency, s.discountMinor);
+      addCurrencyAmount(grossSales, s.currency, s.totalMinor);
+    }
     const bal = s.totalMinor - s.paidMinor;
     if (bal > 0n) addCurrencyAmount(outstanding, s.currency, bal);
   }

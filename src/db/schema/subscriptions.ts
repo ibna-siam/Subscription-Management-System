@@ -13,10 +13,18 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { organization } from "./auth";
+import { organization, user } from "./auth";
 import { plans, products } from "./catalog";
 import { customers } from "./customers";
 import { payments, saleItems, sales } from "./sales";
+
+export const HISTORICAL_PAYMENT_STATUSES = [
+  "paid",
+  "partially_paid",
+  "due",
+] as const;
+export type HistoricalPaymentStatus =
+  (typeof HISTORICAL_PAYMENT_STATUSES)[number];
 
 export const SUBSCRIPTION_STATUSES = [
   "draft",
@@ -244,6 +252,109 @@ export const renewalEvents = pgTable(
     check(
       "renewal_events_target_pos_chk",
       sql`${table.targetPeriodNumber} >= 1`,
+    ),
+  ],
+);
+
+/**
+ * Append-only record for onboarded historical subscriptions so original sale dates,
+ * selling prices, and pre-system payment statuses stay auditable without generating
+ * fake cash receipts or double-counting current-period revenue.
+ */
+export const historicalSubscriptionImports = pgTable(
+  "historical_subscription_imports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: "restrict" }),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "restrict" }),
+    originalSaleDate: timestamp("original_sale_date", {
+      withTimezone: true,
+    }).notNull(),
+    sellingPriceMinor: bigint("selling_price_minor", {
+      mode: "bigint",
+    }).notNull(),
+    currency: varchar("currency", { length: 3 }).notNull(),
+    paymentStatus: text("payment_status").notNull(),
+    initialPaidMinor: bigint("initial_paid_minor", {
+      mode: "bigint",
+    })
+      .notNull()
+      .default(sql`0`),
+    paymentMethod: text("payment_method"),
+    idempotencyKey: text("idempotency_key"),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("hist_sub_imports_sub_uq").on(table.subscriptionId),
+    uniqueIndex("hist_sub_imports_org_idem_uq")
+      .on(table.organizationId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    index("hist_sub_imports_org_created_idx").on(
+      table.organizationId,
+      table.createdAt,
+    ),
+    check(
+      "hist_sub_imports_pay_status_chk",
+      sql`${table.paymentStatus} IN ('paid', 'partially_paid', 'due')`,
+    ),
+    check(
+      "hist_sub_imports_amounts_chk",
+      sql`${table.sellingPriceMinor} >= 0 AND ${table.initialPaidMinor} >= 0 AND ${table.initialPaidMinor} <= ${table.sellingPriceMinor}`,
+    ),
+  ],
+);
+
+/**
+ * Append-only audit & adjustment log for authorized renewal date changes.
+ * Preserves historical subscription periods immutably while keeping scheduling transparent.
+ */
+export const renewalDateAdjustments = pgTable(
+  "renewal_date_adjustments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: "restrict" }),
+    periodNumber: integer("period_number").notNull(),
+    previousPeriodEnd: timestamp("previous_period_end", {
+      withTimezone: true,
+    }).notNull(),
+    newPeriodEnd: timestamp("new_period_end", {
+      withTimezone: true,
+    }).notNull(),
+    reason: text("reason").notNull(),
+    changedBy: text("changed_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("ren_date_adj_org_idem_uq")
+      .on(table.organizationId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    index("ren_date_adj_org_sub_idx").on(
+      table.organizationId,
+      table.subscriptionId,
+      table.createdAt,
     ),
   ],
 );

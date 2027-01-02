@@ -34,6 +34,9 @@ export default async function SubscriptionsPage({
 
   const params = await searchParams;
   const statusFilter = params.status || "all";
+  const canCreate = hasRolePermission(ctx.membership.role, {
+    subscriptions: ["create"],
+  });
 
   const rows = await listSubscriptionsForTenant({
     organizationId: ctx.organization.id,
@@ -51,9 +54,16 @@ export default async function SubscriptionsPage({
             is computed dynamically from active periods.
           </p>
         </div>
-        <Link href="/renewals" className="btn-secondary text-sm">
-          Open renewal queue
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {canCreate ? (
+            <Link href="/subscriptions/new-existing" className="btn-primary text-sm">
+              Add Existing Subscription
+            </Link>
+          ) : null}
+          <Link href="/renewals" className="btn-secondary text-sm">
+            Open renewal queue
+          </Link>
+        </div>
       </div>
 
       <nav aria-label="Filter subscriptions by lifecycle state">

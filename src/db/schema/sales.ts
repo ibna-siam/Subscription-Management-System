@@ -17,7 +17,7 @@ import { organization, user } from "./auth";
 import { plans, products } from "./catalog";
 import { customers } from "./customers";
 
-export const SALE_TYPES = ["initial", "renewal"] as const;
+export const SALE_TYPES = ["initial", "renewal", "historical_opening"] as const;
 export type SaleType = (typeof SALE_TYPES)[number];
 
 export const SALE_STATUSES = [
@@ -111,7 +111,7 @@ export const sales = pgTable(
     index("sales_org_customer_idx").on(table.organizationId, table.customerId),
     check(
       "sales_type_valid_chk",
-      sql`${table.saleType} IN ('initial', 'renewal')`,
+      sql`${table.saleType} IN ('initial', 'renewal', 'historical_opening')`,
     ),
     check(
       "sales_status_valid_chk",

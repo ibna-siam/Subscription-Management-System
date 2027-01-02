@@ -42,7 +42,7 @@ function generateSaleNumber(): string {
   return `SAL-${ym}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
 }
 
-async function resolveFxSnapshot(
+export async function resolveFxSnapshot(
   params: {
     organizationId: string;
     txCurrency: string;
@@ -697,6 +697,27 @@ export async function recordPayment(params: {
 
         for (const sub of linkedSubs) {
           if (sub.status === "canceled") continue;
+
+          // For onboarded historical opening balances, settling the remaining balance
+          // activates a pending_payment subscription WITHOUT creating a duplicate period #2
+          // or overwriting the onboarded historical start/renewal dates.
+          if (sale.saleType === "historical_opening") {
+            if (sub.status === "pending_payment") {
+              await tx
+                .update(subscriptions)
+                .set({
+                  status: "active",
+                  updatedAt: now,
+                })
+                .where(
+                  and(
+                    eq(subscriptions.organizationId, params.organizationId),
+                    eq(subscriptions.id, sub.id),
+                  ),
+                );
+            }
+            continue;
+          }
 
           // For renewal sales, resolve the billed line item so replacement plans
           // update the subscription's active plan, price, currency, and billing cycle

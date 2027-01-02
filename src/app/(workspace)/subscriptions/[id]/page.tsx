@@ -7,7 +7,9 @@ import { listPlansForTenant } from "@/modules/catalog/service";
 import { formatMoneyDisplay } from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
 import { hasRolePermission } from "@/modules/rbac/permissions";
+import { getSubscriptionPhase16History } from "@/modules/subscriptions/onboarding-service";
 import { getSubscriptionDetailForTenant } from "@/modules/subscriptions/service";
+import { EditRenewalDateClient } from "./edit-renewal-date-client";
 import { SubscriptionActionsClient } from "./subscription-actions-client";
 
 export const metadata: Metadata = {
@@ -56,6 +58,13 @@ export default async function SubscriptionDetailPage({
   });
 
   const { subscription, customer, product, plan, periods, renewals } = detail;
+  const phase16History = await getSubscriptionPhase16History({
+    organizationId: ctx.organization.id,
+    subscriptionId: subscription.id,
+  });
+  const canUpdateSub = hasRolePermission(ctx.membership.role, {
+    subscriptions: ["update"],
+  });
 
   return (
     <div className="space-y-6">
@@ -147,9 +156,7 @@ export default async function SubscriptionDetailPage({
         canPause={hasRolePermission(ctx.membership.role, {
           subscriptions: ["pause"],
         })}
-        canResume={hasRolePermission(ctx.membership.role, {
-          subscriptions: ["update"],
-        })}
+        canResume={canUpdateSub}
         canCancel={hasRolePermission(ctx.membership.role, {
           subscriptions: ["cancel"],
         })}
@@ -163,6 +170,116 @@ export default async function SubscriptionDetailPage({
           intervalLabel: `Every ${p.plan.intervalCount} ${p.plan.intervalCount === 1 ? p.plan.billingInterval : `${p.plan.billingInterval}s`}`,
         }))}
       />
+
+      <EditRenewalDateClient
+        organizationId={ctx.organization.id}
+        subscriptionId={subscription.id}
+        currentPeriodStart={
+          subscription.currentPeriodStart?.toISOString().slice(0, 10) ?? null
+        }
+        currentPeriodEnd={
+          subscription.currentPeriodEnd?.toISOString().slice(0, 10) ?? null
+        }
+        status={subscription.status}
+        canEdit={canUpdateSub}
+        migrationPending={phase16History.migrationPending}
+      />
+
+      {phase16History.historicalImport ? (
+        <section className="surface-card space-y-2 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0 text-base font-semibold">
+              Historical onboarding record
+            </h2>
+            <Link
+              href={`/sales/${phase16History.historicalImport.saleId}`}
+              className="btn-secondary text-xs"
+            >
+              View opening balance record
+            </Link>
+          </div>
+          <dl className="m-0 grid gap-3 text-xs sm:grid-cols-4">
+            <div>
+              <dt style={{ color: "var(--text-muted)" }}>Original sale date</dt>
+              <dd className="m-0 mt-0.5 font-mono font-semibold tabular-nums">
+                {phase16History.historicalImport.originalSaleDate
+                  .toISOString()
+                  .slice(0, 10)}
+              </dd>
+            </div>
+            <div>
+              <dt style={{ color: "var(--text-muted)" }}>Selling price</dt>
+              <dd className="m-0 mt-0.5 font-mono font-semibold tabular-nums">
+                {formatMoneyDisplay(
+                  phase16History.historicalImport.sellingPriceMinor,
+                  phase16History.historicalImport.currency,
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt style={{ color: "var(--text-muted)" }}>Initial paid (pre-system)</dt>
+              <dd className="m-0 mt-0.5 font-mono font-semibold tabular-nums">
+                {formatMoneyDisplay(
+                  phase16History.historicalImport.initialPaidMinor,
+                  phase16History.historicalImport.currency,
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt style={{ color: "var(--text-muted)" }}>Payment status at import</dt>
+              <dd className="m-0 mt-0.5 capitalize font-semibold">
+                {phase16History.historicalImport.paymentStatus.replace(/_/g, " ")}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      ) : null}
+
+      {phase16History.renewalDateAdjustments.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="m-0 text-base font-semibold">
+            Renewal date adjustment history (
+            {phase16History.renewalDateAdjustments.length})
+          </h2>
+          <div
+            className="table-scroll-region"
+            tabIndex={0}
+            role="region"
+            aria-label="Renewal date adjustment history"
+          >
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Changed at (UTC)</th>
+                  <th scope="col">Period #</th>
+                  <th scope="col">Previous date</th>
+                  <th scope="col">New date</th>
+                  <th scope="col">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {phase16History.renewalDateAdjustments.map((adj) => (
+                  <tr key={adj.id}>
+                    <td className="font-mono text-xs tabular-nums">
+                      {adj.createdAt.toISOString().slice(0, 16).replace("T", " ")}
+                    </td>
+                    <td className="font-mono text-xs tabular-nums">
+                      #{adj.periodNumber}
+                    </td>
+                    <td className="font-mono text-xs tabular-nums">
+                      {adj.previousPeriodEnd.toISOString().slice(0, 10)}
+                    </td>
+                    <td className="font-mono text-xs font-semibold tabular-nums">
+                      {adj.newPeriodEnd.toISOString().slice(0, 10)}
+                    </td>
+                    <td className="text-xs">{adj.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="m-0 text-base font-semibold">
