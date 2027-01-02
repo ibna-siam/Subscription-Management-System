@@ -89,29 +89,20 @@ export default async function FinancePage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="m-0 text-2xl font-bold tracking-tight">
-            Finance &amp; Accounting Workspace
+            Finance &amp; Accounting
           </h1>
           <p className="m-0 mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-            Currency-separated revenue, cash balances, operating expenses,
-            receivables, payables, and cash-flow reconciliation.
+            Currency-separated P&amp;L, cash balances, expenses, receivables, and reconciliation.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/sales" className="btn-secondary text-xs">Accounts receivable (Sales)</Link>
-          <Link href="/procurement/orders" className="btn-secondary text-xs">Accounts payable (POs)</Link>
+          <Link href="/sales" className="btn-secondary text-xs">Receivables (Sales)</Link>
+          <Link href="/procurement/orders" className="btn-secondary text-xs">Payables (POs)</Link>
           <Link href="/analytics" className="btn-secondary text-xs">Analytics &amp; Profit</Link>
         </div>
       </div>
 
-      <AlertBanner tone="info" title="Accounting honesty notice">
-        Recognized revenue, cash collected, and operating expenses are derived
-        separately. Internal account transfers cancel out in consolidated cash
-        flow and are never counted as income or expense. Net Profit after COGS
-        is flagged as incomplete until inventory/digital resource COGS entries
-        are posted per sale.
-      </AlertBanner>
-
-      {/* Currency-Separated Financial Overview */}
+      {/* Financial Overview & P&L Summary */}
       <section className="space-y-3">
         <h2 className="m-0 text-base font-bold">Financial Overview &amp; P&amp;L Summary</h2>
         {data.byCurrency.length === 0 ? (
@@ -119,92 +110,128 @@ export default async function FinancePage() {
             No financial records posted yet.
           </div>
         ) : (
-          <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Finance summary by currency">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Currency</th>
-                  <th scope="col">Sales after discounts</th>
-                  <th scope="col">Refunds</th>
-                  <th scope="col">Net revenue</th>
-                  <th scope="col">Collected cash</th>
-                  <th scope="col">Cash balances</th>
-                  <th scope="col">Op. expenses</th>
-                  <th scope="col">Net before COGS</th>
-                  <th scope="col">Receivables</th>
-                  <th scope="col">Payables</th>
-                  <th scope="col">Net transfers</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.byCurrency.map((row) => (
-                  <tr key={row.currency}>
-                    <th scope="row" className="font-mono font-bold">{row.currency}</th>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.recognizedRevenueMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.refundsMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs font-semibold tabular-nums">{formatMoneyDisplay(row.netRevenueMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.cashCollectedMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">{formatMoneyDisplay(row.cashBalanceMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.operatingExpensesMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs font-bold tabular-nums">
-                      {formatMoneyDisplay(row.netBeforeCogsMinor, row.currency)}
-                      <span className="ml-1 font-normal" style={{ color: "var(--text-muted)" }}>(COGS pending)</span>
-                    </td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.accountsReceivableMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.accountsPayableMinor, row.currency)}</td>
-                    <td className="whitespace-nowrap font-mono text-xs tabular-nums">{formatMoneyDisplay(row.netInternalTransfersMinor, row.currency)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Cash / Bank / MFS Breakdown */}
-      {data.byCurrency.length > 0 ? (
-        <section className="space-y-3">
-          <h2 className="m-0 text-base font-bold">Available Funds by Account Type</h2>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
             {data.byCurrency.map((row) => (
-              <div key={row.currency} className="surface-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-sm font-bold">{row.currency}</span>
-                  <span className="font-mono text-lg font-bold tabular-nums">
-                    {formatMoneyDisplay(row.cashBalanceMinor, row.currency)}
-                  </span>
+              <div key={row.currency} className="surface-card space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="rounded-md px-2.5 py-1 font-mono text-xs font-bold"
+                      style={{
+                        backgroundColor: "var(--surface-subtle)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      {row.currency}
+                    </span>
+                    <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
+                      Currency Summary
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-6 text-right">
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                        Net Revenue
+                      </div>
+                      <div className="font-mono text-base font-bold tabular-nums">
+                        {formatMoneyDisplay(row.netRevenueMinor, row.currency)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                        Available Cash
+                      </div>
+                      <div className="font-mono text-base font-bold tabular-nums" style={{ color: "var(--status-ok-fg)" }}>
+                        {formatMoneyDisplay(row.cashBalanceMinor, row.currency)}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <dl className="m-0 grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
-                  <div className="surface-card-soft p-2.5">
-                    <dt style={{ color: "var(--text-muted)" }}>Cash</dt>
-                    <dd className="m-0 mt-0.5 font-mono font-semibold">
-                      {formatMoneyDisplay(row.totalCashOnlyMinor, row.currency)}
-                    </dd>
+
+                <div className="grid gap-4 lg:grid-cols-3">
+                  {/* Profit & Loss */}
+                  <div className="surface-card-soft space-y-2.5 p-4">
+                    <h3 className="m-0 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Profit &amp; Loss
+                    </h3>
+                    <dl className="m-0 space-y-2 text-xs tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Sales after discounts</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.recognizedRevenueMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Refunds</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.refundsMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Operating expenses</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.operatingExpensesMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
+                        <dt className="font-semibold">
+                          Net before COGS{" "}
+                          <span className="font-normal" style={{ color: "var(--text-muted)" }}>(pending)</span>
+                        </dt>
+                        <dd className="m-0 font-mono font-bold">{formatMoneyDisplay(row.netBeforeCogsMinor, row.currency)}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div className="surface-card-soft p-2.5">
-                    <dt style={{ color: "var(--text-muted)" }}>Bank</dt>
-                    <dd className="m-0 mt-0.5 font-mono font-semibold">
-                      {formatMoneyDisplay(row.totalBankOnlyMinor, row.currency)}
-                    </dd>
+
+                  {/* Cash & Account Types */}
+                  <div className="surface-card-soft space-y-2.5 p-4">
+                    <h3 className="m-0 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Cash &amp; Account Breakdown
+                    </h3>
+                    <dl className="m-0 space-y-2 text-xs tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Cash on hand</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.totalCashOnlyMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Bank accounts</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.totalBankOnlyMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>MFS wallets</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.totalMfsOnlyMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
+                        <dt className="font-semibold">Collected cash</dt>
+                        <dd className="m-0 font-mono font-bold">{formatMoneyDisplay(row.cashCollectedMinor, row.currency)}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div className="surface-card-soft p-2.5">
-                    <dt style={{ color: "var(--text-muted)" }}>MFS</dt>
-                    <dd className="m-0 mt-0.5 font-mono font-semibold">
-                      {formatMoneyDisplay(row.totalMfsOnlyMinor, row.currency)}
-                    </dd>
+
+                  {/* Balances & Obligations */}
+                  <div className="surface-card-soft space-y-2.5 p-4">
+                    <h3 className="m-0 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Balances &amp; Activity
+                    </h3>
+                    <dl className="m-0 space-y-2 text-xs tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Accounts receivable</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.accountsReceivableMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Accounts payable</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.accountsPayableMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt style={{ color: "var(--text-secondary)" }}>Digital account acq.</dt>
+                        <dd className="m-0 font-mono font-medium">{formatMoneyDisplay(row.digitalAccountAcquisitionMinor, row.currency)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
+                        <dt className="font-semibold">Net internal transfers</dt>
+                        <dd className="m-0 font-mono font-bold">{formatMoneyDisplay(row.netInternalTransfersMinor, row.currency)}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div className="surface-card-soft p-2.5">
-                    <dt style={{ color: "var(--text-muted)" }}>Digital Acq.</dt>
-                    <dd className="m-0 mt-0.5 font-mono font-semibold">
-                      {formatMoneyDisplay(row.digitalAccountAcquisitionMinor, row.currency)}
-                    </dd>
-                  </div>
-                </dl>
+                </div>
               </div>
             ))}
           </div>
-        </section>
-      ) : null}
+        )}
+      </section>
 
       <FinanceClient
         organizationId={ctx.organization.id}

@@ -104,15 +104,6 @@ export default async function NewExistingSubscriptionPage() {
         </p>
       </div>
 
-      <AlertBanner tone="info" title="How dates & balances work">
-        <strong>Original Sale Date</strong> is when you sold the subscription;{" "}
-        <strong>Current Period Start</strong> is when the active cycle began;{" "}
-        <strong>Current Renewal Date</strong> is the exact next renewal date
-        (preserved as entered, never recalculated from today). Historical sales do
-        not double-count current revenue or create fake cash receipts, while any
-        unpaid balance remains collectible.
-      </AlertBanner>
-
       <NewExistingSubscriptionForm
         organizationId={ctx.organization.id}
         baseCurrency={ctx.organization.baseCurrency}

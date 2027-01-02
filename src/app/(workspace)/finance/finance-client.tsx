@@ -67,6 +67,11 @@ export function FinanceClient({
     detail?: string;
   } | null>(null);
 
+  // Collapsible form toggles for cleaner layout
+  const [showAddAccount, setShowAddAccount] = useState(accounts.length === 0);
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [showRecordExpense, setShowRecordExpense] = useState(false);
+
   // Create Account form state
   const [accName, setAccName] = useState("");
   const [accType, setAccType] = useState<"cash" | "bank" | "mfs" | "other">("bank");
@@ -123,6 +128,7 @@ export function FinanceClient({
       setAccName("");
       setAccInst("");
       setAccOpening("0");
+      setShowAddAccount(false);
       setFeedback({ tone: "success", title: "Financial account created" });
       router.refresh();
     });
@@ -145,6 +151,7 @@ export function FinanceClient({
       }
       setTxAmount("");
       setTxDesc("");
+      setShowTransfer(false);
       setFeedback({ tone: "success", title: "Internal transfer recorded (excluded from P&L)" });
       router.refresh();
     });
@@ -171,6 +178,7 @@ export function FinanceClient({
       setExpDesc("");
       setExpAmount("");
       setExpPaid("");
+      setShowRecordExpense(false);
       setFeedback({ tone: "success", title: `Expense ${res.data.expenseNumber} recorded` });
       router.refresh();
     });
@@ -256,10 +264,122 @@ export function FinanceClient({
 
       {/* Cash & Bank Accounts */}
       <section className="space-y-3">
-        <h2 className="m-0 text-base font-bold">Cash, Bank &amp; MFS Accounts ({accounts.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-base font-bold">Cash, Bank &amp; MFS Accounts ({accounts.length})</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {canTransfer && activeAccounts.length >= 2 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTransfer((prev) => !prev);
+                  setShowAddAccount(false);
+                }}
+                className="btn-secondary min-h-8 px-3 py-1 text-xs"
+              >
+                {showTransfer ? "Close transfer" : "Transfer funds"}
+              </button>
+            ) : null}
+            {canManageAccounts ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddAccount((prev) => !prev);
+                  setShowTransfer(false);
+                }}
+                className="btn-primary min-h-8 px-3 py-1 text-xs"
+              >
+                {showAddAccount ? "Cancel" : "+ Add account"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {showAddAccount && canManageAccounts ? (
+          <form onSubmit={handleCreateAccount} className="surface-card space-y-4 p-5">
+            <h3 className="m-0 text-sm font-bold">Add cash, bank, or MFS account</h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Account name</label>
+                <input required placeholder="e.g. bKash Merchant" value={accName} onChange={(e) => setAccName(e.target.value)} className="field-input w-full text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Account type</label>
+                <select value={accType} onChange={(e) => setAccType(e.target.value as "cash" | "bank" | "mfs" | "other")} className="field-input w-full text-xs">
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank account</option>
+                  <option value="mfs">MFS (bKash / Nagad)</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Institution (optional)</label>
+                <input placeholder="e.g. BRAC Bank" value={accInst} onChange={(e) => setAccInst(e.target.value)} className="field-input w-full text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Currency</label>
+                <input maxLength={3} placeholder="BDT" value={accCurrency} onChange={(e) => setAccCurrency(e.target.value.toUpperCase())} className="field-input w-full font-mono text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Opening balance</label>
+                <input inputMode="decimal" placeholder="0.00" value={accOpening} onChange={(e) => setAccOpening(e.target.value)} className="field-input w-full font-mono text-xs" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {accounts.length > 0 ? (
+                <button type="button" disabled={isPending} onClick={() => setShowAddAccount(false)} className="btn-secondary min-h-8 px-3 py-1 text-xs">
+                  Cancel
+                </button>
+              ) : null}
+              <button type="submit" disabled={isPending} className="btn-primary min-h-8 px-4 py-1 text-xs">
+                {isPending ? "Saving..." : "Create account"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {showTransfer && canTransfer && activeAccounts.length >= 2 ? (
+          <form onSubmit={handleTransfer} className="surface-card space-y-4 p-5">
+            <h3 className="m-0 text-sm font-bold">Internal transfer between accounts</h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>From account</label>
+                <select required value={fromId} onChange={(e) => setFromId(e.target.value)} className="field-input w-full text-xs">
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>To account</label>
+                <select required value={toId} onChange={(e) => setToId(e.target.value)} className="field-input w-full text-xs">
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Amount</label>
+                <input required inputMode="decimal" placeholder="0.00" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="field-input w-full font-mono text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Description</label>
+                <input required placeholder="e.g. Move to bKash" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} className="field-input w-full text-xs" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={isPending} onClick={() => setShowTransfer(false)} className="btn-secondary min-h-8 px-3 py-1 text-xs">
+                Cancel
+              </button>
+              <button type="submit" disabled={isPending} className="btn-primary min-h-8 px-4 py-1 text-xs">
+                {isPending ? "Transferring..." : "Record transfer"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+
         {accounts.length === 0 ? (
           <div className="surface-card p-6 text-sm" style={{ color: "var(--text-secondary)" }}>
-            No financial accounts added yet. Create a Cash, Bank, or MFS account below to track actual balances.
+            No financial accounts added yet.
           </div>
         ) : (
           <div className="table-scroll-region" tabIndex={0} role="region" aria-label="Financial accounts">
@@ -269,6 +389,7 @@ export function FinanceClient({
                   <th scope="col">Account</th>
                   <th scope="col">Type</th>
                   <th scope="col">Institution</th>
+                  <th scope="col">Opening</th>
                   <th scope="col">Money in</th>
                   <th scope="col">Money out</th>
                   <th scope="col">Balance</th>
@@ -290,6 +411,9 @@ export function FinanceClient({
                     </th>
                     <td className="text-xs uppercase">{a.accountType}</td>
                     <td className="text-xs">{a.institutionName ?? "—"}</td>
+                    <td className="whitespace-nowrap font-mono text-xs tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                      {a.openingBalanceDisplay ?? "—"}
+                    </td>
                     <td className="whitespace-nowrap font-mono text-xs tabular-nums" style={{ color: "var(--status-ok-fg)" }}>
                       {a.moneyInDisplay ?? "—"}
                     </td>
@@ -332,7 +456,7 @@ export function FinanceClient({
         )}
 
         {adjustTarget && canManageAccounts ? (
-          <form onSubmit={handleAdjustSubmit} className="surface-card space-y-3 p-4">
+          <form onSubmit={handleAdjustSubmit} className="surface-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 text-sm font-bold">
                 Adjust balance: {adjustTarget.name} ({adjustTarget.currency})
@@ -347,92 +471,68 @@ export function FinanceClient({
               </button>
             </div>
             <div className="grid gap-3 sm:grid-cols-4">
-              <select
-                aria-label="Adjustment direction"
-                value={adjustDirection}
-                onChange={(e) => setAdjustDirection(e.target.value as "inflow" | "outflow")}
-                className="field-input text-xs"
-              >
-                <option value="inflow">Add funds (Inflow)</option>
-                <option value="outflow">Subtract funds (Outflow)</option>
-              </select>
-              <input
-                required
-                inputMode="decimal"
-                placeholder={`Amount (${adjustTarget.currency})`}
-                aria-label="Adjustment amount"
-                value={adjustAmount}
-                onChange={(e) => setAdjustAmount(e.target.value)}
-                className="field-input font-mono text-xs"
-              />
-              <input
-                required
-                minLength={3}
-                placeholder="Reason (required)"
-                aria-label="Adjustment reason"
-                value={adjustReason}
-                onChange={(e) => setAdjustReason(e.target.value)}
-                className="field-input text-xs"
-              />
-              <button type="submit" disabled={isPending} className="btn-primary text-xs">
-                {isPending ? "Saving..." : "Apply adjustment"}
-              </button>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Direction</label>
+                <select
+                  aria-label="Adjustment direction"
+                  value={adjustDirection}
+                  onChange={(e) => setAdjustDirection(e.target.value as "inflow" | "outflow")}
+                  className="field-input w-full text-xs"
+                >
+                  <option value="inflow">Add funds (Inflow)</option>
+                  <option value="outflow">Subtract funds (Outflow)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Amount ({adjustTarget.currency})</label>
+                <input
+                  required
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  aria-label="Adjustment amount"
+                  value={adjustAmount}
+                  onChange={(e) => setAdjustAmount(e.target.value)}
+                  className="field-input w-full font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Reason</label>
+                <input
+                  required
+                  minLength={3}
+                  placeholder="Required"
+                  aria-label="Adjustment reason"
+                  value={adjustReason}
+                  onChange={(e) => setAdjustReason(e.target.value)}
+                  className="field-input w-full text-xs"
+                />
+              </div>
+              <div className="flex items-end">
+                <button type="submit" disabled={isPending} className="btn-primary w-full text-xs">
+                  {isPending ? "Saving..." : "Apply adjustment"}
+                </button>
+              </div>
             </div>
           </form>
         ) : null}
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          {canManageAccounts ? (
-            <form onSubmit={handleCreateAccount} className="surface-card space-y-3 p-4">
-              <h3 className="m-0 text-sm font-bold">Add cash / bank / MFS account</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input required placeholder="Account name" value={accName} onChange={(e) => setAccName(e.target.value)} className="field-input text-xs" />
-                <select value={accType} onChange={(e) => setAccType(e.target.value as "cash" | "bank" | "mfs" | "other")} className="field-input text-xs">
-                  <option value="cash">Cash</option>
-                  <option value="bank">Bank account</option>
-                  <option value="mfs">MFS (bKash / Nagad / etc.)</option>
-                  <option value="other">Other</option>
-                </select>
-                <input placeholder="Institution (optional)" value={accInst} onChange={(e) => setAccInst(e.target.value)} className="field-input text-xs" />
-                <input maxLength={3} placeholder="Currency" value={accCurrency} onChange={(e) => setAccCurrency(e.target.value.toUpperCase())} className="field-input font-mono text-xs" />
-                <input inputMode="decimal" placeholder="Opening balance" value={accOpening} onChange={(e) => setAccOpening(e.target.value)} className="field-input font-mono text-xs" />
-                <button type="submit" disabled={isPending} className="btn-primary text-xs">
-                  {isPending ? "Saving..." : "Create account"}
-                </button>
-              </div>
-            </form>
-          ) : null}
-
-          {canTransfer && activeAccounts.length >= 2 ? (
-            <form onSubmit={handleTransfer} className="surface-card space-y-3 p-4">
-              <h3 className="m-0 text-sm font-bold">Internal transfer (excluded from P&amp;L)</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <select required value={fromId} onChange={(e) => setFromId(e.target.value)} className="field-input text-xs">
-                  {activeAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>From: {a.name} ({a.currency})</option>
-                  ))}
-                </select>
-                <select required value={toId} onChange={(e) => setToId(e.target.value)} className="field-input text-xs">
-                  {activeAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>To: {a.name} ({a.currency})</option>
-                  ))}
-                </select>
-                <input required inputMode="decimal" placeholder="Amount" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="field-input font-mono text-xs" />
-                <input required placeholder="Description" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} className="field-input text-xs" />
-                <button type="submit" disabled={isPending} className="btn-secondary text-xs sm:col-span-2">
-                  {isPending ? "Transferring..." : "Record transfer"}
-                </button>
-              </div>
-            </form>
-          ) : null}
-        </div>
       </section>
 
       {/* Operating Expenses */}
       <section className="space-y-3">
-        <h2 className="m-0 text-base font-bold">Operating Expenses ({expenses.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-base font-bold">Operating Expenses ({expenses.length})</h2>
+          {canRecordExpense ? (
+            <button
+              type="button"
+              onClick={() => setShowRecordExpense((prev) => !prev)}
+              className="btn-primary min-h-8 px-3 py-1 text-xs"
+            >
+              {showRecordExpense ? "Cancel" : "+ Record expense"}
+            </button>
+          ) : null}
+        </div>
         {voidTarget && canVoid ? (
-          <form onSubmit={handleVoidSubmit} className="surface-card space-y-3 p-4">
+          <form onSubmit={handleVoidSubmit} className="surface-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 text-sm font-bold">Void expense {voidTarget.num}</h3>
               <button
@@ -460,27 +560,56 @@ export function FinanceClient({
             </div>
           </form>
         ) : null}
-        {canRecordExpense ? (
-          <form onSubmit={handleRecordExpense} className="surface-card grid gap-3 p-4 sm:grid-cols-6">
-            <select value={expCatId} onChange={(e) => setExpCatId(e.target.value)} className="field-input text-xs sm:col-span-2">
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <input required placeholder="Description" value={expDesc} onChange={(e) => setExpDesc(e.target.value)} className="field-input text-xs sm:col-span-2" />
-            <input maxLength={3} placeholder="Currency" value={expCurrency} onChange={(e) => setExpCurrency(e.target.value.toUpperCase())} className="field-input font-mono text-xs" />
-            <input required type="date" value={expDate} onChange={(e) => setExpDate(e.target.value)} className="field-input text-xs" />
-            <input required inputMode="decimal" placeholder="Amount" value={expAmount} onChange={(e) => setExpAmount(e.target.value)} className="field-input font-mono text-xs" />
-            <input inputMode="decimal" placeholder="Paid now (0 = unpaid)" value={expPaid} onChange={(e) => setExpPaid(e.target.value)} className="field-input font-mono text-xs" />
-            <select value={expAccId} onChange={(e) => setExpAccId(e.target.value)} className="field-input text-xs sm:col-span-2">
-              <option value="">No account selected (unallocated)</option>
-              {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
-              ))}
-            </select>
-            <button type="submit" disabled={isPending} className="btn-primary text-xs sm:col-span-2">
-              {isPending ? "Recording..." : "Record expense"}
-            </button>
+        {showRecordExpense && canRecordExpense ? (
+          <form onSubmit={handleRecordExpense} className="surface-card space-y-4 p-5">
+            <h3 className="m-0 text-sm font-bold">Record operating expense</h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Category</label>
+                <select value={expCatId} onChange={(e) => setExpCatId(e.target.value)} className="field-input w-full text-xs">
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1 lg:col-span-2">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Description</label>
+                <input required placeholder="e.g. Monthly fiber internet" value={expDesc} onChange={(e) => setExpDesc(e.target.value)} className="field-input w-full text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Expense date</label>
+                <input required type="date" value={expDate} onChange={(e) => setExpDate(e.target.value)} className="field-input w-full text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Currency</label>
+                <input maxLength={3} placeholder="BDT" value={expCurrency} onChange={(e) => setExpCurrency(e.target.value.toUpperCase())} className="field-input w-full font-mono text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Total amount</label>
+                <input required inputMode="decimal" placeholder="0.00" value={expAmount} onChange={(e) => setExpAmount(e.target.value)} className="field-input w-full font-mono text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Paid now (0 = unpaid)</label>
+                <input inputMode="decimal" placeholder="0.00" value={expPaid} onChange={(e) => setExpPaid(e.target.value)} className="field-input w-full font-mono text-xs" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Payment account</label>
+                <select value={expAccId} onChange={(e) => setExpAccId(e.target.value)} className="field-input w-full text-xs">
+                  <option value="">Unallocated</option>
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={isPending} onClick={() => setShowRecordExpense(false)} className="btn-secondary min-h-8 px-3 py-1 text-xs">
+                Cancel
+              </button>
+              <button type="submit" disabled={isPending} className="btn-primary min-h-8 px-4 py-1 text-xs">
+                {isPending ? "Recording..." : "Record expense"}
+              </button>
+            </div>
           </form>
         ) : null}
 

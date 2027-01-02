@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { AlertBanner } from "@/components/ui/alert-banner";
 import { getBusinessAnalyticsForTenant } from "@/modules/analytics/service";
 import { formatMoneyDisplay } from "@/modules/currency";
 import { requireTenantContext } from "@/modules/organizations/context";
@@ -29,13 +28,6 @@ export default async function AnalyticsPage() {
           subscription metrics computed with exact integer arithmetic.
         </p>
       </div>
-
-      <AlertBanner tone="info" title="Costing & currency disclosure">
-        Operational cash margin equals net cash collected minus non-canceled
-        purchase order costs in the same currency. Currencies are never summed
-        together without explicit conversion, and metrics are labeled as
-        operational cash figures rather than accrual GAAP accounting revenue.
-      </AlertBanner>
 
       {/* Currency-Wise Financial & Profitability Table */}
       <section className="space-y-3">

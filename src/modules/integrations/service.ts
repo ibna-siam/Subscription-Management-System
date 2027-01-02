@@ -150,10 +150,16 @@ export async function upsertResendIntegration(params: {
         )
       : existing?.encryptedWebhookSecret ?? null;
 
+    const senderChanged =
+      Boolean(existing) &&
+      existing!.config.senderEmail?.toLowerCase() !==
+        parsed.senderEmail.toLowerCase();
+
     const config: OrganizationIntegrationConfig = {
       ...(existing?.config ?? {}),
       senderEmail: parsed.senderEmail,
       senderName: parsed.senderName,
+      ...(senderChanged || parsed.apiKey ? { domainVerified: false } : {}),
       ...(parsed.replyToEmail ? { replyToEmail: parsed.replyToEmail } : {}),
     };
 
@@ -161,7 +167,7 @@ export async function upsertResendIntegration(params: {
       ? "demo"
       : !parsed.isEnabled
         ? "disabled"
-        : existing?.lastTestStatus === "ok" && !parsed.apiKey
+        : existing?.lastTestStatus === "ok" && !parsed.apiKey && !senderChanged
           ? "connected"
           : "configuration_required";
 
@@ -725,9 +731,18 @@ export async function sendTestEmailIntegration(params: {
       ok = true;
       messageId = body.id;
     } else {
-      errorMsg = body?.message
-        ? body.message.replace(apiKey, "[REDACTED]")
-        : `Resend API returned HTTP ${res.status}`;
+      const rawMsg = body?.message ? body.message.replace(apiKey, "[REDACTED]") : "";
+      if (res.status === 401) {
+        errorMsg = "Invalid Resend API key. Check your key and save again.";
+      } else if (res.status === 403) {
+        errorMsg = rawMsg || "Sender domain is not verified in Resend or API key lacks send permission.";
+      } else if (res.status === 429) {
+        errorMsg = "Resend rate limit reached. Wait a moment and retry.";
+      } else if (res.status === 422) {
+        errorMsg = rawMsg || "Invalid sender or recipient email address.";
+      } else {
+        errorMsg = rawMsg || `Resend API returned HTTP ${res.status}`;
+      }
     }
   } catch (error) {
     errorMsg =
@@ -763,7 +778,7 @@ export async function sendTestEmailIntegration(params: {
     ok,
     simulated: false,
     message: ok
-      ? `Test email accepted by Resend (ID: ${messageId}).`
+      ? `Accepted by Resend (queued for delivery, ID: ${messageId}).`
       : errorMsg ?? "Failed to send test email via Resend.",
   };
 }
@@ -846,11 +861,17 @@ export async function sendTestTelegramIntegration(params: {
       messageId = String(body.result.message_id);
     } else {
       const desc = body?.description ?? `Telegram API returned HTTP ${res.status}`;
-      errorMsg = desc.toLowerCase().includes("chat not found")
-        ? "Chat not found — verify the Chat ID and ensure the recipient has started the bot (/start)."
-        : desc.toLowerCase().includes("bot was blocked")
-          ? "Bot was blocked by the recipient — unblock the bot in Telegram and retry."
-          : desc.replace(token, "[REDACTED]");
+      const lower = desc.toLowerCase();
+      errorMsg =
+        res.status === 401 || lower.includes("unauthorized")
+          ? "Invalid Telegram Bot Token. Check your token with @BotFather and save again."
+          : res.status === 429
+            ? "Telegram rate limit reached. Wait a moment and retry."
+            : lower.includes("chat not found")
+              ? "Chat not found — verify the Chat ID and ensure the recipient has started the bot (/start)."
+              : lower.includes("bot was blocked")
+                ? "Bot was blocked by the recipient — unblock the bot in Telegram and retry."
+                : desc.replace(token, "[REDACTED]");
     }
   } catch (error) {
     errorMsg =

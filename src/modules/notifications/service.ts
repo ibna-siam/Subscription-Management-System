@@ -54,6 +54,10 @@ const updateSettingSchema = z.object({
     .transform((v) => (v ? v : null)),
 });
 
+const updateBulkSettingsSchema = z.object({
+  items: z.array(updateSettingSchema).min(1, "No preferences to save.").max(50),
+});
+
 export async function getNotificationSettingsForTenant(params: {
   organizationId: string;
   actorRole: OrganizationRole;
@@ -130,6 +134,89 @@ export async function updateNotificationSettingForTenant(params: {
     );
 
     return updated;
+  });
+}
+
+export async function updateNotificationSettingsBulkForTenant(params: {
+  organizationId: string;
+  actorUserId: string;
+  actorRole: OrganizationRole;
+  correlationId: string;
+  input: unknown;
+}) {
+  assertRolePermission(params.actorRole, { settings: ["update"] });
+
+  const parsed = updateBulkSettingsSchema.safeParse(params.input);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues[0]?.message ?? "Invalid notification preferences.",
+    );
+  }
+
+  return withTransaction(async (tx) => {
+    await ensureDefaultNotificationSettings(params.organizationId, tx);
+
+    const updatedIds: string[] = [];
+    const updatedEventTypes: string[] = [];
+    const now = new Date();
+
+    for (const item of parsed.data.items) {
+      const updatePayload: Partial<typeof notificationSettings.$inferInsert> = {
+        isEnabled: item.isEnabled,
+        offsetDays: item.offsetDays ?? null,
+        emailEnabled: item.emailEnabled,
+        telegramEnabled: item.telegramEnabled,
+        staffAlertEmail: item.staffAlertEmail,
+        staffTelegramChatId: item.staffTelegramChatId,
+        updatedAt: now,
+      };
+      if (item.subjectTemplate !== undefined && item.subjectTemplate !== null) {
+        updatePayload.subjectTemplate = item.subjectTemplate;
+      }
+      if (item.bodyTemplate !== undefined && item.bodyTemplate !== null) {
+        updatePayload.bodyTemplate = item.bodyTemplate;
+      }
+
+      const [updated] = await tx
+        .update(notificationSettings)
+        .set(updatePayload)
+        .where(
+          and(
+            eq(notificationSettings.organizationId, params.organizationId),
+            eq(notificationSettings.eventType, item.eventType),
+          ),
+        )
+        .returning({
+          id: notificationSettings.id,
+          eventType: notificationSettings.eventType,
+        });
+
+      if (!updated) {
+        throw new NotFoundError(
+          `Notification setting not found: ${item.eventType}.`,
+        );
+      }
+      updatedIds.push(updated.id);
+      updatedEventTypes.push(updated.eventType);
+    }
+
+    await recordActivity(
+      {
+        organizationId: params.organizationId,
+        actorUserId: params.actorUserId,
+        action: "notification_settings.bulk_updated",
+        entityType: "notification_setting",
+        entityId: updatedIds[0] ?? params.organizationId,
+        correlationId: params.correlationId,
+        metadata: {
+          count: updatedIds.length,
+          eventTypes: updatedEventTypes,
+        },
+      },
+      tx,
+    );
+
+    return { count: updatedIds.length, eventTypes: updatedEventTypes };
   });
 }
 

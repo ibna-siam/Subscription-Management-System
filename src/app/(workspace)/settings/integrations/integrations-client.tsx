@@ -34,6 +34,11 @@ interface IntegrationCardData {
   lastDeliveredAt: string | null;
 }
 
+function formatTimestamp(iso: string | null): string {
+  if (!iso) return "Never";
+  return iso.slice(0, 19).replace("T", " ") + " UTC";
+}
+
 export function IntegrationsClient({
   organizationName,
   integrations,
@@ -347,11 +352,11 @@ export function IntegrationsClient({
               </dd>
               <dt style={{ color: "var(--text-muted)" }}>Last test</dt>
               <dd className="m-0 text-right font-mono tabular-nums">
-                {resend.lastTestedAt ?? "Never"}
+                {formatTimestamp(resend.lastTestedAt)}
               </dd>
               <dt style={{ color: "var(--text-muted)" }}>Last delivery</dt>
               <dd className="m-0 text-right font-mono tabular-nums">
-                {resend.lastDeliveredAt ?? "Never"}
+                {formatTimestamp(resend.lastDeliveredAt)}
               </dd>
               <dt style={{ color: "var(--text-muted)" }}>Domain verified</dt>
               <dd className="m-0 text-right font-semibold">
@@ -544,7 +549,11 @@ export function IntegrationsClient({
               </dd>
               <dt style={{ color: "var(--text-muted)" }}>Last test</dt>
               <dd className="m-0 text-right font-mono tabular-nums">
-                {telegram.lastTestedAt ?? "Never"}
+                {formatTimestamp(telegram.lastTestedAt)}
+              </dd>
+              <dt style={{ color: "var(--text-muted)" }}>Last delivery</dt>
+              <dd className="m-0 text-right font-mono tabular-nums">
+                {formatTimestamp(telegram.lastDeliveredAt)}
               </dd>
             </dl>
 
